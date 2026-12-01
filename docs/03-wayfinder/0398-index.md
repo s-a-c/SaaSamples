@@ -69,4 +69,4 @@ Semantic index for this folder's substantive direct child, the master map. Paren
 - **RLS**: Row-Level Security. A PostgreSQL feature that filters rows by policy. The last line of Tenant isolation.
 - **Subscription**: A commercial agreement attaching a Tenant to a Plan and optional Add-ons.
 - **Tenant**: An isolated subscribing organisation that holds memberships, subscriptions, and domain data.
-- **Wayfinder**: A planning method that charts a route to a destination as a map of decision tickets on an issue tracker, and works them one at a time.
+- **Wayfinder**: A planning method that charts a route to a destination. The route is a map of decision tickets on an issue tracker, worked one at a time.

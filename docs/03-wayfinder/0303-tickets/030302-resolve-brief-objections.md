@@ -41,7 +41,7 @@ Resolved on 2026-12-01 and folded into [concepts_brief.md](../../../build/egm_ar
 2. **Panel topology:** Keep 3 distinct Filament 5 panels (`/platform`, `/tenant/{tenant}`, `/app/{tenant}`) with a unified `/` login hub and one-click cross-panel switcher without re-authenticating.
 3. **Phasing:** Phase 1a = Kernel + Platform Core + RBAC + PG Cache + Chinook. Phase 1b = Herd RustFS + Reverb. Phase 2 = BFI (proving Application #2 plugs in with zero Platform Core edits).
 4. **Identity and stack floor:** Minimum **Laravel 13** + **Filament 5** + **PHP 8.5** + **PostgreSQL 18**. Use **Dual-Key**: retain the Eloquent default `BIGINT GENERATED ALWAYS AS IDENTITY` as the private persistence PK/FK, paired with `uuid UUID NOT NULL DEFAULT uuidv7()` + `CHECK (uuid_extract_version(uuid) = 7)` populated pre-insert via Laravel 13 `HasUuids` (`uniqueIds() => ['uuid']`). `uuid` is the canonical identity across Domain, routing, APIs, Reverb channels, and RustFS prefixes. `BIGINT id` never enters Domain or Application namespaces.
-5. **Reverb + RustFS timing:** Ship the `AssetStore` port and `ShouldBroadcastAfterCommit` contracts in Phase 1a (local disk + synchronous Policy/RLS/epoch enforcement), then wire Herd RustFS and Reverb in Phase 1b once the core RLS gates pass.
+5. **Reverb + RustFS timing:** Ship the `AssetStore` port and `ShouldBroadcastAfterCommit` contracts in Phase 1a, on local disk with synchronous Policy/RLS/epoch enforcement. Wire Herd RustFS and Reverb in Phase 1b, once the core RLS gates pass.
 
 ## 3. 🔍 Correction (2026-12-01, design drafting)
 
@@ -52,6 +52,6 @@ Design drafting overruled part of the brainstorm-era role model this ticket inhe
 - **No cached decisions.** Entitlement and permission lookups are read live on every call.
 - **Epoch drift.** Every mismatch returns `409` and shows the modal, with an explicit Reconnect.
 
-Unchanged: Dual-Key identity, Laravel 13 + Filament 5, all eight monads in `kernel/` with a lean `platform/Contracts`, three panels with a unified login hub, and the Phase 1a → 1b → 2 sequence.
+Unchanged: Dual-Key identity, Laravel 13 + Filament 5, all eight monads in `kernel/` with a lean `platform/Contracts`, and three panels with a unified login hub. The Phase 1a → 1b → 2 sequence is also unchanged.
 
 The full list with the author's rulings is in `build/egm_artefacts/design_draft.md`, section "Reconciliation Against the Brief".

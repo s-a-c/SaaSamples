@@ -57,7 +57,7 @@ The effective, time-bounded authorization granting a tenant access to a specific
 _Avoid_: Feature flag, toggle, unlock
 
 **Entitlement Ledger**:
-The append-only record of subscription and entitlement state changes from which current tenant access is derived.
+The append-only record of subscription and entitlement state changes. Current tenant access is the ledger read as of now.
 _Avoid_: Billing log, status flag
 
 ### Access Control

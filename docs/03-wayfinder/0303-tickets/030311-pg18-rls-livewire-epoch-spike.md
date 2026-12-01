@@ -1,7 +1,7 @@
 ---
 type: plan
 title: T5 — PG 18 RLS + Livewire Epoch Harness Spike
-description: Wayfinder prototype ticket S-339. Prove fail-loud SET LOCAL leases, forced RLS under separate runtime roles, composite key locality, stale Livewire snapshot rejection, and rollback-surviving audit writes on Herd PostgreSQL 18.
+description: Wayfinder prototype ticket S-339. Proves six RLS and epoch claims on Herd PostgreSQL 18, each named in the ticket body.
 tags: [wayfinder, saasamples, postgresql, rls, livewire]
 timestamp: 2026-12-01
 provenance: agent
@@ -24,7 +24,7 @@ related: [docs/0302, docs/030302, docs/030304, docs/0502]
 ---
 - **Type:** `wayfinder:prototype` (HITL)
 - **Status:** Open · Unclaimed
-- **Linear:** [S-339](https://linear.app/s-a-c/issue/S-339). Linear is the source of truth; this file is a local copy.
+- **Linear:** [S-339](https://linear.app/s-a-c/issue/S-339). Linear is the source of truth. This file is a local copy.
 - **Blocked by:** none. Both former blockers, T1 and T2, are Done.
 - **In the design:** Stage 6, `EntitlementCheckEvaluatesOnceTest.php`. Stage 10, `ReplayedSnapshotIsRejectedTest.php`. Stage 2, `MissingContextFailsLoudTest.php`.
 

@@ -49,13 +49,13 @@ Verified `2026-12-01` from primary SQL/ODS files (local evidence in `/tmp/chinoo
   - `media_type` (5 rows, 0 NULLs in data)
   - `playlist` (18 rows, 0 NULLs in data)
   - `playlist_track` (8,715 rows, composite PK `(playlist_id, track_id)` with no surrogate)
-  - `track` (3,503 rows, NULLs in data: `composer` 977/3503; `album_id`, `genre_id`, `bytes` nullable in DDL but 0 NULLs in data)
+  - `track` (3,503 rows, NULLs in data: `composer` 977/3503. `album_id`, `genre_id`, `bytes` are nullable in DDL but have 0 NULLs in data)
 - **Null-impossible 6NF implications:** Split optional attributes into fact tables (`track_composers` 2,526 rows, `employee_reporting_lines` 7 rows, `customer_companies` 10 rows, `customer_faxes`, `customer_postal_details`, `invoice_billing_regions`). Introduce our Dual-Key (`BIGINT` PK + `UUIDv7 uuid`) on `playlist_track` and every entity. Store `unit_price` / `total` as `BIGINT` minor units + currency code.
 
 ### 2.2. 🎬 BFI Industry Data (`bfi.org.uk/industry-data-insights`)
 - **Seedable real datasets:**
   - **Weekend Box Office Figures (weekly, 2017–2026, `.ods` only):** Columns verified: `#`, `Rank`, `Film`, `Country of Origin`, `Weekend Gross`, `Distributor`, `% change on last week`, `Weeks on release`, `Number of cinemas`, `Site average`, `Total Gross to date`. Parser must skip title rows and occasional non-data rows (including the BFI's "Hello to Jason Isaacs" Easter egg row).
-  - **Statistical Yearbook (annual, 17 chapter tables, `.ods` for 2024 edition / `.xlsx` for 2018–2023):** Annual/monthly UK admissions (1935–2023), Top Films (`Rank`, `Title`, `Country of origin`, `Box office gross`, `Widest point of release`, `Opening weekend gross`, `Distributor`), UK qualifying/independent top-20 lists, genres, languages, and aggregate BBFC classification counts.
+  - **Statistical Yearbook (annual, 17 chapter tables, `.ods` for 2024 edition / `.xlsx` for 2018–2023):** It holds annual and monthly UK admissions (1935–2023). It also holds the Top Films table (`Rank`, `Title`, `Country of origin`, `Box office gross`, `Widest point of release`, `Opening weekend gross`, `Distributor`), the UK qualifying and independent top-20 lists, genres, languages, and aggregate BBFC classification counts.
 - **What BFI does NOT publish:**
   - **No bulk cast/director filmography:** BFI Filmography (`filmography.bfi.org.uk`) was taken offline in 2022. `collections-search.bfi.org.uk` is browse-only with no API or bulk export.
   - **No per-film BBFC certification dataset** (yearbook only holds aggregate counts).

@@ -34,7 +34,7 @@ related: [docs/0502, docs/030302, docs/030304, docs/030307, docs/030308, docs/03
 
 ## 1. 🧭 Destination
 
-A locked, Goldfish-reviewed architectural design ([`docs/05-designs/0502-saasamples.md`](../05-designs/0502-saasamples.md)) and a runnable, `unlazy`-gated Laravel 13 + Filament 5 repository on Herd (PHP 8.5, PostgreSQL 18, Reverb, RustFS) shipping Platform Core, Chinook (Phase 1), and BFI (Phase 2) with verified PostgreSQL RLS, null-impossible Domain/Application layers, and Dual-Key (`BIGINT` + `UUIDv7`) identity.
+The destination has two parts. The first is a locked, Goldfish-reviewed architectural design at [`docs/05-designs/0502-saasamples.md`](../05-designs/0502-saasamples.md). The second is a runnable, `unlazy`-gated Laravel 13 + Filament 5 repository on Herd, with PHP 8.5, PostgreSQL 18, Reverb, and RustFS. It ships Platform Core, Chinook (Phase 1), and BFI (Phase 2). It carries verified PostgreSQL RLS, null-impossible Domain/Application layers, and Dual-Key (`BIGINT` + `UUIDv7`) identity.
 
 ## 2. 📌 Notes
 
@@ -43,7 +43,7 @@ A locked, Goldfish-reviewed architectural design ([`docs/05-designs/0502-saasamp
 - **Concepts brief (brainstorm record, superseded in part):** [concepts_brief.md](../../build/egm_artefacts/concepts_brief.md)
 - **Divergent exploration:** [adhd_exploration.md](../../build/egm_artefacts/adhd_exploration.md)
 - **Skills every session should consult:** `domain-modeling`, `grilling`, `karpathy-guidelines`, `i-have-adhd`, `unlazy` (before implementation), `hallmark` + `modern-web-guidance` (before Filament UI/theming), `laravel-best-practices`, `supabase:supabase-postgres-best-practices`.
-- **Standing constraints:** PHP `^8.5` (Herd `8.5.13`), Laravel `^13.44`, Filament `^5.12` + Livewire `^4.4.9`, Herd PostgreSQL `18.0` (`127.0.0.1:5437`; port `5432` is Homebrew PG `18.7`), Herd Reverb (`127.0.0.1:8383` / `https://reverb.herd.test`), Herd RustFS (`127.0.0.1:9000` / `https://rustfs.herd.test`). No git init/commit/push without explicit approval.
+- **Standing constraints:** PHP `^8.5` (Herd `8.5.13`), Laravel `^13.44`, Filament `^5.12` + Livewire `^4.4.9`. Herd PostgreSQL `18.0` is at `127.0.0.1:5437` (port `5432` is Homebrew PG `18.7`). Herd Reverb is at `127.0.0.1:8383` / `https://reverb.herd.test`, and Herd RustFS at `127.0.0.1:9000` / `https://rustfs.herd.test`. No git init/commit/push without explicit approval.
 
 ## 3. ✅ Decisions so far
 
@@ -51,11 +51,31 @@ Each line gists a decision. The detail lives in the linked ticket or in the desi
 
 ### 3.1. 💡 From brainstorming
 
-- **Clarification rounds 1 and 2** (see [concepts_brief.md](../../build/egm_artefacts/concepts_brief.md)): path-based tenancy; internal Subscription and Entitlement Ledger behind a `BillingGateway` port; null-impossible Domain/Application boundary with thin Eloquent and Filament adapters; PostgreSQL 18 RLS; Postgres-native per-Tenant-per-Application RBAC; curated BFI UK cinema schema.
-- **Six-lens Goldfish and five-frame ADHD review** (see [concepts_brief.md](../../build/egm_artefacts/concepts_brief.md)): schema-per-context (`platform`, `chinook`, `bfi`); `role_migrator` and `FORCE ROW LEVEL SECURITY`; dual-axis `(tenant_epoch, principal_epoch)` binding; `LOGGED` locks versus `UNLOGGED` read cache on a dedicated connection; separate `platform_operators` from `identities`.
-- [Resolve Step 3 Concepts Brief Objections](https://linear.app/s-a-c/issue/S-335) (`S-335`, Done; local copy [030302](0303-tickets/030302-resolve-brief-objections.md)): Laravel 13 + Filament 5; Dual-Key identity (`BIGINT` internal PK/FK plus `UUIDv7` external key via `uniqueIds() => ['uuid']`); full 8-monad `kernel/` with lean `platform/Contracts`; 3 Filament panels with a unified `/` login hub; Phase 1a → Phase 1b → Phase 2. Its role model was later superseded, see 3.2.
-- [Pin Laravel, Filament, Livewire & Herd Versions](https://linear.app/s-a-c/issue/S-336) (`S-336`, Done; local copy [030304](0303-tickets/030304-pin-stack-versions.md)): exact Composer pins, Herd service ports, and the Pest 5 / PHPUnit `>13.4.7` conflict.
-- [Source BFI Industry Data & Chinook PG Schema](https://linear.app/s-a-c/issue/S-337) (`S-337`, Done; local copy [030307](0303-tickets/030307-source-chinook-bfi-datasets.md)): Chinook v1.4.5 (MIT, 11 tables, 15,607 rows, exact NULL inventory); BFI publishes `.ods`/`.xlsx` box office and yearbook tables under non-commercial site terms, and BFI Filmography was retired in 2022.
+- **Clarification rounds 1 and 2** (see [concepts_brief.md](../../build/egm_artefacts/concepts_brief.md)):
+  - Path-based tenancy.
+  - An internal Subscription and Entitlement Ledger behind a `BillingGateway` port.
+  - A null-impossible Domain/Application boundary with thin Eloquent and Filament adapters.
+  - PostgreSQL 18 RLS.
+  - Postgres-native per-Tenant-per-Application RBAC.
+  - A curated BFI UK cinema schema.
+- **Six-lens Goldfish and five-frame ADHD review** (see [concepts_brief.md](../../build/egm_artefacts/concepts_brief.md)):
+  - Schema-per-context (`platform`, `chinook`, `bfi`).
+  - `role_migrator` and `FORCE ROW LEVEL SECURITY`.
+  - Dual-axis `(tenant_epoch, principal_epoch)` binding.
+  - `LOGGED` locks versus an `UNLOGGED` read cache on a dedicated connection.
+  - Separate `platform_operators` from `identities`.
+- [Resolve Step 3 Concepts Brief Objections](https://linear.app/s-a-c/issue/S-335) (`S-335`, Done. Local copy [030302](0303-tickets/030302-resolve-brief-objections.md)):
+  - Laravel 13 + Filament 5.
+  - Dual-Key identity (`BIGINT` internal PK/FK plus `UUIDv7` external key via `uniqueIds() => ['uuid']`).
+  - A full 8-monad `kernel/` with lean `platform/Contracts`.
+  - 3 Filament panels with a unified `/` login hub.
+  - Phase 1a → Phase 1b → Phase 2.
+  - Its role model was later superseded, see 3.2.
+- [Pin Laravel, Filament, Livewire & Herd Versions](https://linear.app/s-a-c/issue/S-336) (`S-336`, Done. Local copy [030304](0303-tickets/030304-pin-stack-versions.md)): the exact Composer pins, the Herd service ports, and the Pest 5 / PHPUnit `>13.4.7` conflict.
+- [Source BFI Industry Data & Chinook PG Schema](https://linear.app/s-a-c/issue/S-337) (`S-337`, Done. Local copy [030307](0303-tickets/030307-source-chinook-bfi-datasets.md)):
+  - Chinook v1.4.5: MIT, 11 tables, 15,607 rows, exact NULL inventory.
+  - BFI publishes `.ods`/`.xlsx` box office and yearbook tables under non-commercial site terms.
+  - BFI Filmography was retired in 2022.
 
 ### 3.2. 🧩 From design drafting (2026-12-01)
 
@@ -77,8 +97,8 @@ These have no child ticket yet. Each is recorded in the design document under "R
 
 ## 4. 🗺 Frontier (open, unblocked, unclaimed)
 
-1. [PHP 8.5 Pipe + PHPStan Max Monad Spike](https://linear.app/s-a-c/issue/S-338) (`S-338`, `wayfinder:prototype`; local copy [030308](0303-tickets/030308-php85-monad-phpstan-spike.md)). Both blockers are Done, so this is takeable. In the design it is `TypeInferenceTest` in Stage 8. Prove generic inference and zero-`@phpstan-ignore` ergonomics for the 8-monad `kernel/` + `EntitledLease<TApp>` under `phpstan/phpstan ^2.3.5` + `larastan/larastan ^3.15`.
-2. [PG 18 RLS + Livewire Epoch Harness Spike](https://linear.app/s-a-c/issue/S-339) (`S-339`, `wayfinder:prototype`; local copy [030311](0303-tickets/030311-pg18-rls-livewire-epoch-spike.md)). Both blockers are Done, so this is takeable. In the design it is `EntitlementCheckEvaluatesOnceTest` in Stage 6 and the epoch tests in Stage 10. Prove fail-loud `SET LOCAL` leases, `FORCE ROW LEVEL SECURITY`, Dual-Key composite `(tenant_id, id)` index locality, `/livewire/update` epoch rejection, and rollback-surviving audit writes against Herd PostgreSQL `18.0` (`:5437`).
+1. [PHP 8.5 Pipe + PHPStan Max Monad Spike](https://linear.app/s-a-c/issue/S-338) (`S-338`, `wayfinder:prototype`. Local copy [030308](0303-tickets/030308-php85-monad-phpstan-spike.md)). Both blockers are Done, so this is takeable. In the design it is `TypeInferenceTest` in Stage 8. It must prove generic inference and zero-`@phpstan-ignore` ergonomics for the 8-monad `kernel/` + `EntitledLease<TApp>`, under `phpstan/phpstan ^2.3.5` + `larastan/larastan ^3.15`.
+2. [PG 18 RLS + Livewire Epoch Harness Spike](https://linear.app/s-a-c/issue/S-339) (`S-339`, `wayfinder:prototype`. Local copy [030311](0303-tickets/030311-pg18-rls-livewire-epoch-spike.md)). Both blockers are Done, so this is takeable. In the design it is `EntitlementCheckEvaluatesOnceTest` in Stage 6 and the epoch tests in Stage 10. It must prove five things against Herd PostgreSQL `18.0` (`:5437`): fail-loud `SET LOCAL` leases, `FORCE ROW LEVEL SECURITY`, Dual-Key composite `(tenant_id, id)` index locality, `/livewire/update` epoch rejection, and rollback-surviving audit writes.
 
 ## 5. 🌫 Not yet specified
 

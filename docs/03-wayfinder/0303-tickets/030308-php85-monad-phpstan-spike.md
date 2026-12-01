@@ -24,7 +24,7 @@ related: [docs/0302, docs/030302, docs/030304, docs/0502]
 ---
 - **Type:** `wayfinder:prototype` (HITL)
 - **Status:** Open · Unclaimed
-- **Linear:** [S-338](https://linear.app/s-a-c/issue/S-338). Linear is the source of truth; this file is a local copy.
+- **Linear:** [S-338](https://linear.app/s-a-c/issue/S-338). Linear is the source of truth. This file is a local copy.
 - **Blocked by:** none. Both former blockers, T1 and T2, are Done.
 - **In the design:** Stage 8, `kernel/tests/Fp/TypeInferenceTest.php`.
 

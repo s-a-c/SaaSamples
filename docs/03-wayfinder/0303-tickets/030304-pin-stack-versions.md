@@ -32,7 +32,7 @@ related: [docs/0302, docs/0502]
 
 ## 1. ❓ Question
 
-Which exact, installable Laravel, Filament, Livewire, PHPStan, and Pest versions are compatible with Herd PHP 8.5 and PostgreSQL 18, and where do local Herd services listen?
+Which exact, installable Laravel, Filament, Livewire, PHPStan, and Pest versions are compatible with Herd PHP 8.5 and PostgreSQL 18? Where do the local Herd services listen?
 
 ## 2. ✅ Resolution
 
@@ -41,7 +41,7 @@ Verified `2026-12-01` against local Herd binaries/configs (read-only) and Packag
 ### 2.1. 🔌 Local Herd Services & Ports
 - **Herd PHP:** `8.5.13` (`/Users/s-a-c/Library/Application Support/Herd/bin/php85`), Composer `2.11.2`, Herd `2.2.1`. All required extensions verified loaded (`pdo_pgsql`, `pgsql`, `bcmath`, `intl`, `mbstring`, `sodium`, `openssl`, `gd`, `imagick`, `zip`, `pcntl`, `sockets`, `xdebug`).
 - **Herd PostgreSQL `18.0`:** **`127.0.0.1:5437`** (port `5432` is Homebrew PostgreSQL `18.7`). Set `DB_PORT=5437` to target Herd PostgreSQL 18.0.
-- **Herd Reverb `1.x`:** **`127.0.0.1:8383`** (launched with `--port=8383`, overriding `.env`'s `8080`); HTTPS/WSS proxy at `https://reverb.herd.test` (dashboard `https://reverb-dashboard.herd.test`).
+- **Herd Reverb `1.x`:** **`127.0.0.1:8383`** (launched with `--port=8383`, overriding `.env`'s `8080`). HTTPS/WSS proxy at `https://reverb.herd.test` (dashboard `https://reverb-dashboard.herd.test`).
 - **Herd RustFS `1.0.0.89` (S3):** API `http://127.0.0.1:9000`, Console `http://127.0.0.1:9001`, HTTPS proxy `https://rustfs.herd.test`. Use `AWS_USE_PATH_STYLE_ENDPOINT=true`.
 - **Herd Mail:** SMTP `127.0.0.1:2525`.
 
