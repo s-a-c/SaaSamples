@@ -1,0 +1,11 @@
+# ZCode plugin marker. Holds an absolute path into this machine's plugin
+# cache, so it is tool state and would push a machine-specific path at
+# anyone who clones.
+.video_agent/
+
+# Working output of the design process: the brainstorm brief, the approved
+# draft, and the divergent exploration. The published form of each decision
+# lives in docs/, which is tracked. See docs/05-designs/0502-saasamples.md,
+# section "Reconciliation Against the Brief", for where the design overruled
+# the brief.
+/build/
