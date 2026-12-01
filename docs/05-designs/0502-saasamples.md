@@ -720,7 +720,7 @@ Creates the Laravel application, the five Composer packages, and the static-anal
 | `pest.php` | Create | `directories` for `tests/` and each package's `tests/`. Sets the test connection to the runtime role. |
 | `tests/Pest.php` | Create | Loads `pest-plugin-laravel` and asserts the connection is not the migrator. Database reset uses the truncation harness from Stage 2, not `RefreshDatabase`, because `RefreshDatabase` wraps each test in a transaction and suppresses `afterCommit` hooks. |
 | `.env.example` | Create | `DB_PORT=5437`. Separate `DB_PLATFORM_*`, `DB_TENANT_*`, `DB_IMPERSONATOR_*`, `DB_CACHE_*`, and `DB_MIGRATOR_*` blocks. `FILESYSTEM_DISK=local` for Phase 1a. |
-| `.gitignore` | Create | Adds `build/`, because EGM artefacts are session output and not source. |
+| `.gitignore` | Create | Ignores `build/` except `build/egm_artefacts/`. The design artefacts there, the brief, the draft, and the divergent exploration, are tracked as the record of how the design was reached. Everything else under `build/` is scratch. Also ignores `.video_agent/`, a tool marker holding a machine-specific path. |
 
 **Verification for Stage 1:** `composer install` succeeds. `vendor/bin/phpstan analyse` passes on the empty packages with zero errors, which proves the rules load. `vendor/bin/pest` runs zero tests and exits zero.
 

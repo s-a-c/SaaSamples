@@ -35,7 +35,7 @@ Which stance should SaaSamples take on each of the five Goldfish objections?
 
 ## 2. ✅ Resolution
 
-Resolved on 2026-12-01 and folded into [concepts_brief.md](/Users/s-a-c/ZCodeProject/SaaSamples/build/egm_artefacts/concepts_brief.md).
+Resolved on 2026-12-01 and folded into [concepts_brief.md](../../../build/egm_artefacts/concepts_brief.md).
 
 1. **Monad kernel scope:** Keep all 8 monads (`Option`, `Result`, `Validation`, `NonEmptyList`, `Reader`, `IO`, `State`, `Writer`) in the isolated `kernel/` package. `platform/Contracts` and Filament boundary adapters use only `Option`, `Result`, `Validation`, `NonEmptyList`, and `EntitledLease<TApp>`, with `Reader`/`IO`/`State`/`Writer` opt-in inside pure Domain pipelines.
 2. **Panel topology:** Keep 3 distinct Filament 5 panels (`/platform`, `/tenant/{tenant}`, `/app/{tenant}`) with a unified `/` login hub and one-click cross-panel switcher without re-authenticating.

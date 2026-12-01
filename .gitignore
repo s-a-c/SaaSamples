@@ -3,9 +3,10 @@
 # anyone who clones.
 .video_agent/
 
-# Working output of the design process: the brainstorm brief, the approved
-# draft, and the divergent exploration. The published form of each decision
-# lives in docs/, which is tracked. See docs/05-designs/0502-saasamples.md,
-# section "Reconciliation Against the Brief", for where the design overruled
-# the brief.
-/build/
+# build/ is scratch space and is not tracked, except the EGM design
+# artefacts, which are tracked whole. Those are the record of how the design
+# was reached: the brainstorm brief, the approved draft, and the divergent
+# exploration. Their published form lives in docs/. A negated rule cannot
+# rescue a file inside an ignored directory, so each level is re-included.
+/build/*
+!/build/egm_artefacts/
