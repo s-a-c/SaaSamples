@@ -12,8 +12,20 @@ a `<summary style="...">` line carrying four CSS semicolons. The prose linter
 reads the line as prose and fails the file on all four. Every document with a
 table of contents is affected, in this repo and in the others on this machine.
 The semicolons are CSS, not prose, so the rule is disabled for the run. A
-prose semicolon would be hidden by this. `scripts/check_doc_links.py` does not
-cover that case, so a prose semicolon has to be caught in review.
+prose semicolon would be hidden by this, so a prose semicolon has to be
+caught in review.
+
+## Links
+
+The home checker (`~/scripts/documentation-structure check docs`) is the
+authority on links and anchors. Since 2026-12-01 it link-checks every
+committed file under `docs/`, including the legacy-override folders such
+as `docs/agents/`, which it used to skip.
+
+`scripts/check_doc_links.py` is kept for one reason: it reads the working
+tree, so it also covers files that are not yet committed. Its anchor rule
+is approximate and it has raised false alarms. When it and the home
+checker disagree, the home checker is right.
 
 ## Accepted findings
 

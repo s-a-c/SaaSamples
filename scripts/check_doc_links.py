@@ -8,18 +8,18 @@ Two checks per link:
      hyphens, punctuation removed, emoji dropped.
 
 Why this exists beside the home workspace checker
-(`~/scripts/documentation-structure`): that checker validates links for
-committed files everywhere under docs/ EXCEPT docs/agents/, which is a
-legacy-override folder. This script covers the whole tree regardless of
-git state, so it is the only link check that reaches docs/agents/ and
-uncommitted files.
+(`~/scripts/documentation-structure`): that checker only sees git-tracked
+files. This script reads the working tree, so it reaches files that are
+new or modified and not yet committed. That is its one advantage.
 
-Known limitation: the anchor rule is approximate. It strips any
-codepoint in U+2600..U+27BF as an emoji, which includes symbols such as
-U+26A0 that the real rules keep. A heading carrying such a symbol can
-produce a false alarm here. The home checker is the authority on anchors
-wherever it runs; treat a disagreement as a reason to remove the symbol
-from the heading, not to trust this file.
+It is NOT the authority on anchors. The home checker is. This script's
+anchor rule is approximate, and on 2026-12-01 it raised two false alarms
+on headings carrying U+26A0 and U+1F5E3, and accepted an anchor the home
+checker rejected. When the two disagree, the home checker is right.
+
+Since 2026-12-01 the home checker also link-checks docs/agents/ and the
+other legacy-override folders by default, so that is no longer a reason
+to run this script.
 
 Usage: check_doc_links.py <docs-dir>
 Prints every broken link. Exit 1 if any are broken.
