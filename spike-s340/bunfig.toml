@@ -1,0 +1,3 @@
+# Hoisted: one node_modules above apps/ and crates/, so a page inside an Application crate resolves React.
+[install]
+linker = "hoisted"

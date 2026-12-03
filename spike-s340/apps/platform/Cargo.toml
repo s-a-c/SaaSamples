@@ -1,0 +1,13 @@
+[package]
+name = "s340-platform"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Keep `app` as the library name: the framework discovers routes, middleware, and auth pages in it.
+[lib]
+name = "app"
+
+[dependencies]
+laravel-rust.workspace = true
+serde_json.workspace = true

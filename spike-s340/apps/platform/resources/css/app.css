@@ -1,0 +1,16 @@
+body {
+    margin: 2rem;
+    font-family: ui-sans-serif, system-ui, sans-serif;
+    font-size: 16px;
+    color: #1c1b19;
+}
+
+dialog::backdrop {
+    background: rgb(0 0 0 / 0.45);
+}
+
+#log {
+    font-family: ui-monospace, monospace;
+    font-size: 13px;
+    white-space: pre-wrap;
+}

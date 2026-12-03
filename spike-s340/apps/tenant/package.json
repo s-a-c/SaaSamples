@@ -1,0 +1,27 @@
+{
+    "name": "s340-tenant",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "dev": "cargo run",
+        "build": "vp build",
+        "types:check": "tsc --noEmit"
+    },
+    "dependencies": {
+        "@inertiajs/react": "^3.11.0",
+        "@inertiajs/vite": "^3.11.0",
+        "@laravel/echo-react": "^2.6.3",
+        "laravel-echo": "^2.6.3",
+        "pusher-js": "^8.6.0",
+        "react": "^19.3.0",
+        "react-dom": "^19.3.0"
+    },
+    "devDependencies": {
+        "@types/react": "^19.3.0",
+        "@types/react-dom": "^19.3.0",
+        "@vitejs/plugin-react": "^6.3.1",
+        "laravel-vite-plugin": "^3.2.1",
+        "typescript": "^5.9.3",
+        "vite-plus": "1.8.0"
+    }
+}
