@@ -121,7 +121,7 @@ The author answered ten grilling questions. The design's "Re-Platform Decisions"
 - **Revocation dialog:** `cancel` is prevented and the `close` handler reopens while revoked. Chrome 158 closes on the third `Esc`. Safari kept it open through nine.
 - **Echo events:** bind to `pusher.connection.bind('state_change')`. `Echo.connector.onConnectionChange` reports `unavailable` as `failed` and never reports `reconnecting`. The first connect is also `connecting -> connected`.
 - **Crate pages and routes:** a crate registers routes in its `ServiceProvider::register`, and its pages resolve over one hoisted `node_modules` at the workspace root.
-- **Herd:** both binaries call `trust_proxies` for the loopback proxy. No portal page calls a secure-context API before the site is on `https://`. Caddy is the TLS edge on this machine, and `wss://reverb.herd.test` answered `101` behind it on 2026-12-03. The reapply must carry the forwarded-scheme patch of the tool.
+- **Herd:** both binaries call `trust_proxies` for the loopback proxy. No portal page calls a secure-context API before the site is on `https://`. Caddy is the TLS edge on this machine, and `wss://reverb.herd.test` answered `101` behind it on 2026-12-03. The Rust server's publish to `https://reverb.herd.test` reached Herd's Reverb behind Caddy on 2026-12-03, and answered `200` with Herd's own app. The reapply must carry the forwarded-scheme patch of the tool and its stop and start of RustFS around the swap. Its nginx-only restarts keep the regular PHP-FPM pool running. It moves the `services` folder across at the swap, so a restore keeps the RustFS store.
 
 ## 4. 🗺 Frontier (open, unblocked, unclaimed)
 
@@ -134,8 +134,7 @@ In-scope questions that are not yet sharp enough to ticket.
 - Hallmark visual direction. A separate theme per portal is decided. Which themes are not.
 - The source of the seed Tenants' BFI data beyond box office, given that BFI publishes no filmography.
 - RustFS bucket bootstrap on Herd.
-- The Reverb publish from the Rust server. `wss://reverb.herd.test` answered `101` behind Caddy on 2026-12-03, so Herd's own Reverb carries the socket. The server's publish to that name is not measured.
-- The RustFS presign flow. `https://rustfs.herd.test` answered `403` to an unsigned root request on 2026-12-03, so the name reaches RustFS. The presign flow was not exercised.
+- The RustFS presign flow's cross-origin request from a browser. The presign round trip works against Herd's own RustFS through Caddy, measured 2026-12-03. A browser's request from another origin was not made, and it needs a CORS rule on the bucket.
 - The two Herd site names. `platform.saasamples.test` and `saasamples.test` are proposed in the design.
 - Formal decision records under `docs/06-adr/` for the hard-to-reverse decisions, once the design is reviewed.
 - Owning tickets for the thirteen drafting decisions in 3.2 and the ten re-platform decisions in 3.3.
