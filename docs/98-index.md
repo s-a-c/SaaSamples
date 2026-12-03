@@ -3,7 +3,7 @@ type: index
 title: SaaSamples Documentation — Index
 description: Topic index and glossary for the SaaSamples documentation tree. Alphabetical entry points into the Wayfinder map and the design document.
 tags: [saasamples, navigation]
-timestamp: 2026-12-01
+timestamp: 2026-12-02
 provenance: agent
 status: stable
 ---
@@ -26,7 +26,7 @@ Semantic index for the whole documentation tree. This is the root and has no par
 ## 1. 🧭 Topics
 
 - **Access control, roles and permissions**: [Designs — Index](05-designs/0598-index.md#1--topics), under RBAC
-- **Adding a new Application**: [Design, CUJ 11](05-designs/0502-saasamples.md#811--cuj-11-adding-the-third-application)
+- **Adding a new Application**: [Design, CUJ 11](05-designs/0502-saasamples.md#911--cuj-11-adding-the-third-application)
 - **BFI Application**: [Designs — Index](05-designs/0598-index.md#1--topics), under BFI data and credits
 - **Chinook Application**: [Designs — Index](05-designs/0598-index.md#1--topics), under Chinook sample data
 - **Current open work**: [Map, Frontier](03-wayfinder/0302-saasamples-map.md#4--frontier-open-unblocked-unclaimed)
@@ -35,12 +35,13 @@ Semantic index for the whole documentation tree. This is the root and has no par
 - **Domain terms**: [Glossary](#2--glossary), and `CONTEXT.md` at the repository root
 - **Getting started reading**: [SaaSamples Documentation — Contents](01-contents.md)
 - **Goals and non-goals**: [Design, Goals](05-designs/0502-saasamples.md#3--goals), [Design, Non-Goals](05-designs/0502-saasamples.md#4--non-goals)
-- **Herd local setup, ports and pins**: [T2 — Pin Versions](03-wayfinder/0303-tickets/030304-pin-stack-versions.md#21--local-herd-services--ports)
-- **Implementation plan**: [Design, Detailed Implementation Plan](05-designs/0502-saasamples.md#12--detailed-implementation-plan)
-- **Multi-tenancy**: [Design, Tenancy](05-designs/0502-saasamples.md#94--tenancy)
+- **Implementation plan**: [Design, Detailed Implementation Plan](05-designs/0502-saasamples.md#13--detailed-implementation-plan)
+- **Local setup, ports and pins**: [Map, Notes](03-wayfinder/0302-saasamples-map.md#2--notes). The pins of the first design are in [T2 — Pin Versions](03-wayfinder/0303-tickets/030304-pin-stack-versions.md#21--local-herd-services--ports), superseded on 2026-12-02
+- **Multi-tenancy**: [Design, Tenancy](05-designs/0502-saasamples.md#104--tenancy)
 - **Open questions**: [Map, Not yet specified](03-wayfinder/0302-saasamples-map.md#5--not-yet-specified)
 - **PostgreSQL RLS**: [Designs — Index](05-designs/0598-index.md#1--topics), under RLS
 - **Problem statement**: [Design, The Problem](05-designs/0502-saasamples.md#2--the-problem)
+- **Re-platform decisions, the ten of 2026-12-02 and the later ruling R11**: [Design, Re-Platform Decisions](05-designs/0502-saasamples.md#8--re-platform-decisions)
 - **Stack, versions and tools**: [Map, Notes](03-wayfinder/0302-saasamples-map.md#2--notes)
 - **Subscriptions and Entitlements**: [Designs — Index](05-designs/0598-index.md#1--topics), under Subscriptions and Entitlements
 - **Wayfinder map**: [SaaSamples Architecture & Delivery](03-wayfinder/0302-saasamples-map.md)
@@ -57,9 +58,9 @@ Terms specific to this project. General programming terms are defined in the sub
 - **Dual-Key**: The identity scheme with a `BIGINT` internal primary and foreign key and a `UUIDv7` external key.
 - **Entitlement**: The time-bounded authorisation for a Tenant to use an Application.
 - **Frontier**: The open Wayfinder tickets whose blockers are all closed.
+- **Kernel**: The `crates/kernel` library of the Laravel Rust design. It ships `Validation`, `NonEmptyVec`, and the typed identifiers, and depends on no framework crate.
 - **Lease**: A short transaction that sets the Tenant context before any query runs.
 - **Member**: An identity's association with a single Tenant inside that Tenant's security boundary.
-- **Monad**: A typed container with a `flatMap` operation that obeys identity and associativity. The kernel ships eight.
 - **Plan**: A named commercial tier that bundles a baseline set of Applications.
 - **Platform**: The service that hosts Tenants, Subscriptions, and the Application catalog.
 - **Platform Operator**: A separately authenticated administrator who governs Tenants across Tenant boundaries.

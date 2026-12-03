@@ -3,7 +3,7 @@ type: reference
 title: T2 — Pin Laravel, Filament, Livewire & Herd Versions
 description: Wayfinder ticket S-336, closed. Verified Composer version pins for Laravel 13, Filament 5, Livewire 4, PHPStan, and Pest on Herd PHP 8.5, plus local Herd service ports.
 tags: [wayfinder, saasamples, laravel, filament, herd]
-timestamp: 2026-12-01
+timestamp: 2026-12-02
 provenance: agent
 status: stable
 related: [docs/0302, docs/0502]
@@ -29,6 +29,7 @@ related: [docs/0302, docs/0502]
 - **Type:** `wayfinder:research` (AFK)
 - **Status:** Closed (`2026-12-01`)
 - **Blocked by:** None
+- **Superseded in part:** the Composer pins and the PostgreSQL port were replaced on 2026-12-02 by the Laravel Rust re-platform. The Reverb and RustFS rows still hold. See section 3.3 of the [map](../0302-saasamples-map.md).
 
 ## 1. ❓ Question
 

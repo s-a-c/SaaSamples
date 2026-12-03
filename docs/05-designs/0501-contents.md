@@ -3,7 +3,7 @@ type: contents
 title: Designs — Contents
 description: Contents page for the SaaSamples design documents. Lists the platform design.
 tags: [saasamples, architecture, navigation]
-timestamp: 2026-12-01
+timestamp: 2026-12-02
 provenance: agent
 status: stable
 ---
@@ -30,6 +30,6 @@ In prefix order.
 
 | Prefix | Child | What it is |
 | --- | --- | --- |
-| `0502` | [SaaSamples: Multi-Tenant Subscribable Application Platform](0502-saasamples.md) | The platform design. Problem, goals, twelve user journeys, the technical plan, nineteen alternatives weighed, and a fourteen-stage implementation plan listing every file. |
+| `0502` | [SaaSamples: Multi-Tenant Subscribable Application Platform](0502-saasamples.md) | The platform design. Problem, goals, twelve user journeys, the technical plan, twenty-five alternatives weighed, and a fourteen-stage implementation plan listing every file. |
 
 This folder has no non-Markdown assets and no subfolders.

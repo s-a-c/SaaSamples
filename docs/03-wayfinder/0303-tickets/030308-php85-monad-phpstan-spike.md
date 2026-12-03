@@ -1,11 +1,11 @@
 ---
 type: plan
 title: T4 — PHP 8.5 Pipe (`|>`) + PHPStan Max Monad Spike
-description: Wayfinder prototype ticket S-338. Prove the 8 monads and EntitledLease hold PHPStan level max inference across the PHP 8.5 pipe operator.
+description: Wayfinder prototype ticket S-338, cancelled without running on 2026-12-02. It would have proven the 8 monads under static analysis on PHP 8.5. The Laravel Rust re-platform superseded it.
 tags: [wayfinder, saasamples, phpstan, php]
-timestamp: 2026-12-01
+timestamp: 2026-12-02
 provenance: agent
-status: draft
+status: deprecated
 related: [docs/0302, docs/030302, docs/030304, docs/0502]
 ---
 # T4 — PHP 8.5 Pipe (`|>`) + PHPStan Max Monad Spike
@@ -23,10 +23,10 @@ related: [docs/0302, docs/030302, docs/030304, docs/0502]
 
 ---
 - **Type:** `wayfinder:prototype` (HITL)
-- **Status:** Open · Unclaimed
+- **Status:** Canceled on 2026-12-02 · Superseded · Never run
 - **Linear:** [S-338](https://linear.app/s-a-c/issue/S-338). Linear is the source of truth. This file is a local copy.
 - **Blocked by:** none. Both former blockers, T1 and T2, are Done.
-- **In the design:** Stage 8, `kernel/tests/Fp/TypeInferenceTest.php`.
+- **In the design:** nothing. The Laravel Rust design has no inference test. Two `compile_fail` doctests in its Stage 7 prove the sealed `EntitledLease<TApp>` instead.
 
 ## 1. ❓ Question
 
@@ -34,4 +34,4 @@ Do the 8 monads plus `EntitledLease<TApp>` hold PHPStan `level: max` generic inf
 
 ## 2. ✅ Resolution
 
-None yet.
+Cancelled on 2026-12-02 without running. The platform moved from Laravel 13 on PHP 8.5 to Laravel Rust, and the question no longer applies. Rust's `Option` and `Result` are native, so there is no pipe operator and no static-analysis inference to test. The sealed `EntitledLease<TApp>` that replaced the spike is proven by two `compile_fail` doctests in Stage 7 of the design, and needs no spike. See section 3.3 of the [map](../0302-saasamples-map.md).

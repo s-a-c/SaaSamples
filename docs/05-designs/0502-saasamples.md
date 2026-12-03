@@ -1,12 +1,12 @@
 ---
 type: spec
 title: SaaSamples: Multi-Tenant Subscribable Application Platform
-description: Design for a multi-tenant Laravel 13 + Filament 5 SaaS on Herd PostgreSQL 18, where Applications are enabled or disabled per Tenant by Subscription. Covers four-layer access enforcement, Dual-Key identity, RLS roles, null-impossible Domain layers, and a 14-stage implementation plan.
-tags: [architecture, saasamples, laravel, filament, postgresql]
-timestamp: 2026-12-01
+description: Design for a multi-tenant SaaS platform on Laravel Rust, where Applications are enabled or disabled per Tenant by Subscription. Covers four-layer access enforcement, Dual-Key identity, RLS roles, two binaries with Inertia portals, and a 14-stage plan.
+tags: [architecture, saasamples, laravel-rust, rust, postgresql, inertia]
+timestamp: 2026-12-02
 provenance: mixed
 status: draft
-related: [docs/0302, docs/030302, docs/030304, docs/030307, docs/030308, docs/030311]
+related: [docs/0302, docs/030302, docs/030304, docs/030307, docs/030308, docs/030311, docs/030313]
 ---
 # SaaSamples: Multi-Tenant Subscribable Application Platform
 
@@ -23,76 +23,92 @@ related: [docs/0302, docs/030302, docs/030304, docs/030307, docs/030308, docs/03
 - [5. ❓ Open Questions](#5--open-questions)
 - [6. ✅ Resolved Questions](#6--resolved-questions)
 - [7. 🔍 Reconciliation Against the Brief](#7--reconciliation-against-the-brief)
-- [8. 🧪 Critical User Journeys (CUJs)](#8--critical-user-journeys-cujs)
-  - [8.1. 🧪 CUJ 1: A Platform Operator disables an Application for a Tenant](#81--cuj-1-a-platform-operator-disables-an-application-for-a-tenant)
-  - [8.2. 🧪 CUJ 2: A Member opens an Application they are not entitled to](#82--cuj-2-a-member-opens-an-application-they-are-not-entitled-to)
-  - [8.3. 🧪 CUJ 3: Two Tenants share an Application without seeing each other's data](#83--cuj-3-two-tenants-share-an-application-without-seeing-each-others-data)
-  - [8.4. 🧪 CUJ 4: A stale Livewire snapshot is replayed after a revocation](#84--cuj-4-a-stale-livewire-snapshot-is-replayed-after-a-revocation)
-  - [8.5. 🧪 CUJ 5: A queued job outlives its Entitlement](#85--cuj-5-a-queued-job-outlives-its-entitlement)
-  - [8.6. 🧪 CUJ 6: A query runs with no Tenant context](#86--cuj-6-a-query-runs-with-no-tenant-context)
-  - [8.7. 🧪 CUJ 7: A Platform Operator's action is rolled back](#87--cuj-7-a-platform-operators-action-is-rolled-back)
-  - [8.8. 🧪 CUJ 8: An Application is disabled and then re-enabled](#88--cuj-8-an-application-is-disabled-and-then-re-enabled)
-  - [8.9. 🧪 CUJ 9: A Member holds different roles in two Applications](#89--cuj-9-a-member-holds-different-roles-in-two-applications)
-  - [8.10. 🧪 CUJ 10: A Tenant Administrator cannot reach the Platform](#810--cuj-10-a-tenant-administrator-cannot-reach-the-platform)
-  - [8.11. 🧪 CUJ 11: Adding the third Application](#811--cuj-11-adding-the-third-application)
-  - [8.12. 🧪 CUJ 12: The database restarts uncleanly](#812--cuj-12-the-database-restarts-uncleanly)
-- [9. 🏛 Technical Plan (Architecture)](#9--technical-plan-architecture)
-  - [9.1. 🏛 Shape of the system](#91--shape-of-the-system)
-  - [9.2. 🏛 Packages](#92--packages)
-  - [9.3. 🏛 Identity: Dual-Key](#93--identity-dual-key)
-  - [9.4. 🏛 Tenancy](#94--tenancy)
-  - [9.5. 🏛 Leases: the unit of work](#95--leases-the-unit-of-work)
-  - [9.6. 🏛 Database roles](#96--database-roles)
-  - [9.7. 🏛 Row-Level Security](#97--row-level-security)
-  - [9.8. 🏛 Monotonic epochs](#98--monotonic-epochs)
-  - [9.9. 🏛 Livewire binding](#99--livewire-binding)
-  - [9.10. 🏛 Entitlement in the Domain layer](#910--entitlement-in-the-domain-layer)
-  - [9.11. 🏛 Functional kernel](#911--functional-kernel)
-  - [9.12. 🏛 Null boundary](#912--null-boundary)
-  - [9.13. 🏛 Identity, authentication, and RBAC](#913--identity-authentication-and-rbac)
-  - [9.14. 🏛 Cache](#914--cache)
-  - [9.15. 🏛 Herd services](#915--herd-services)
-  - [9.16. 🏛 Observability](#916--observability)
-  - [9.17. 🏛 Phasing](#917--phasing)
-- [10. 🔀 Alternatives Considered](#10--alternatives-considered)
-  - [10.1. 🔀 Alternative A: A single `UUIDv7` primary key, no `BIGINT`](#101--alternative-a-a-single-uuidv7-primary-key-no-bigint)
-  - [10.2. 🔀 Alternative B: Database-generated identity only, PHP-side identity only](#102--alternative-b-database-generated-identity-only-php-side-identity-only)
-  - [10.3. 🔀 Alternative C: One PostgreSQL schema with table prefixes](#103--alternative-c-one-postgresql-schema-with-table-prefixes)
-  - [10.4. 🔀 Alternative D: One runtime role per panel](#104--alternative-d-one-runtime-role-per-panel)
-  - [10.5. 🔀 Alternative E: One runtime role with a per-transaction scope setting](#105--alternative-e-one-runtime-role-with-a-per-transaction-scope-setting)
-  - [10.6. 🔀 Alternative F: Permanent read grants for Operators, gated by an audited setting](#106--alternative-f-permanent-read-grants-for-operators-gated-by-an-audited-setting)
-  - [10.7. 🔀 Alternative G: No live Operator access, Tenant-approved exports](#107--alternative-g-no-live-operator-access-tenant-approved-exports)
-  - [10.8. 🔀 Alternative H: Entitlement read from a per-lease setting](#108--alternative-h-entitlement-read-from-a-per-lease-setting)
-  - [10.9. 🔀 Alternative I: `spatie/laravel-permission` with Filament Shield](#109--alternative-i-spatielaravel-permission-with-filament-shield)
-  - [10.10. 🔀 Alternative J: Session-level `SET`, or one transaction per request](#1010--alternative-j-session-level-set-or-one-transaction-per-request)
-  - [10.11. 🔀 Alternative K: Redirect immediately on revocation](#1011--alternative-k-redirect-immediately-on-revocation)
-  - [10.12. 🔀 Alternative L: A parked-drafts table](#1012--alternative-l-a-parked-drafts-table)
-  - [10.13. 🔀 Alternative M: Locks and sessions in `UNLOGGED` tables, or `Cache::tags()`](#1013--alternative-m-locks-and-sessions-in-unlogged-tables-or-cachetags)
-  - [10.14. 🔀 Alternative N: External PHP functional libraries](#1014--alternative-n-external-php-functional-libraries)
-  - [10.15. 🔀 Alternative O: Shipping Chinook and BFI together](#1015--alternative-o-shipping-chinook-and-bfi-together)
-  - [10.16. 🔀 Alternative P: Two Filament panels instead of three](#1016--alternative-p-two-filament-panels-instead-of-three)
-  - [10.17. 🔀 Alternative Q: Pruning `Reader`, `IO`, `State`, and `Writer`](#1017--alternative-q-pruning-reader-io-state-and-writer)
-  - [10.18. 🔀 Alternative R: Caching Entitlement lookups in an `UNLOGGED` table](#1018--alternative-r-caching-entitlement-lookups-in-an-unlogged-table)
-  - [10.19. 🔀 Alternative S: Automatic re-signing of drift that only adds access](#1019--alternative-s-automatic-re-signing-of-drift-that-only-adds-access)
-- [11. 📐 Non-Functional Requirements](#11--non-functional-requirements)
-- [12. 🧱 Detailed Implementation Plan](#12--detailed-implementation-plan)
-  - [12.1. 🧱 Stage 1: Skeleton and toolchain](#121--stage-1-skeleton-and-toolchain)
-  - [12.2. 🧱 Stage 2: Database roles and the lease runner](#122--stage-2-database-roles-and-the-lease-runner)
-  - [12.3. 🧱 Stage 3: Identity and Dual-Key](#123--stage-3-identity-and-dual-key)
-  - [12.4. 🧱 Stage 4: Subscriptions, Entitlements, and the Application catalog](#124--stage-4-subscriptions-entitlements-and-the-application-catalog)
-  - [12.5. 🧱 Stage 5: Application Contract, impersonation, and the policy function](#125--stage-5-application-contract-impersonation-and-the-policy-function)
-  - [12.6. 🧱 Stage 6: Chinook schema, RLS, and isolation tests](#126--stage-6-chinook-schema-rls-and-isolation-tests)
-  - [12.7. 🧱 Stage 7: RBAC and the `EntitledLease`](#127--stage-7-rbac-and-the-entitledlease)
-  - [12.8. 🧱 Stage 8: The functional kernel](#128--stage-8-the-functional-kernel)
-  - [12.9. 🧱 Stage 9: Null-boundary decoders](#129--stage-9-null-boundary-decoders)
-  - [12.10. 🧱 Stage 10: The three panels and the Livewire epoch binding](#1210--stage-10-the-three-panels-and-the-livewire-epoch-binding)
-  - [12.11. 🧱 Stage 11: Chinook Domain, Filament surface, and the queue envelope](#1211--stage-11-chinook-domain-filament-surface-and-the-queue-envelope)
-  - [12.12. 🧱 Stage 12: Cache, storage, Reverb, and the Chinook import](#1212--stage-12-cache-storage-reverb-and-the-chinook-import)
-  - [12.13. 🧱 Stage 13: Observability and the diagnostic command](#1213--stage-13-observability-and-the-diagnostic-command)
-  - [12.14. 🧱 Stage 14: BFI](#1214--stage-14-bfi)
-  - [12.15. 🧱 Verification Plan](#1215--verification-plan)
-  - [12.16. 📚 Additional Resources](#1216--additional-resources)
-  - [12.17. 🔮 Future Improvements](#1217--future-improvements)
+- [8. 🔁 Re-Platform Decisions](#8--re-platform-decisions)
+  - [8.1. 🔁 The ten decisions](#81--the-ten-decisions)
+  - [8.2. 🔁 Facts verified in `laravel-rust 0.1.4` and `myrustapp`](#82--facts-verified-in-laravel-rust-014-and-myrustapp)
+  - [8.3. 🔁 What the framework does not provide](#83--what-the-framework-does-not-provide)
+  - [8.4. 🔁 A ruling after the draft](#84--a-ruling-after-the-draft)
+- [9. 🧪 Critical User Journeys (CUJs)](#9--critical-user-journeys-cujs)
+  - [9.1. 🧪 CUJ 1: A Platform Operator disables an Application for a Tenant](#91--cuj-1-a-platform-operator-disables-an-application-for-a-tenant)
+  - [9.2. 🧪 CUJ 2: A Member opens an Application they are not entitled to](#92--cuj-2-a-member-opens-an-application-they-are-not-entitled-to)
+  - [9.3. 🧪 CUJ 3: Two Tenants share an Application without seeing each other's data](#93--cuj-3-two-tenants-share-an-application-without-seeing-each-others-data)
+  - [9.4. 🧪 CUJ 4: A stale signed epoch token is replayed after a revocation](#94--cuj-4-a-stale-signed-epoch-token-is-replayed-after-a-revocation)
+  - [9.5. 🧪 CUJ 5: A queued job outlives its Entitlement](#95--cuj-5-a-queued-job-outlives-its-entitlement)
+  - [9.6. 🧪 CUJ 6: A query runs with no Tenant context](#96--cuj-6-a-query-runs-with-no-tenant-context)
+  - [9.7. 🧪 CUJ 7: A Platform Operator's action is rolled back](#97--cuj-7-a-platform-operators-action-is-rolled-back)
+  - [9.8. 🧪 CUJ 8: An Application is disabled and then re-enabled](#98--cuj-8-an-application-is-disabled-and-then-re-enabled)
+  - [9.9. 🧪 CUJ 9: A Member holds different roles in two Applications](#99--cuj-9-a-member-holds-different-roles-in-two-applications)
+  - [9.10. 🧪 CUJ 10: A Tenant Administrator cannot reach the Platform](#910--cuj-10-a-tenant-administrator-cannot-reach-the-platform)
+  - [9.11. 🧪 CUJ 11: Adding the third Application](#911--cuj-11-adding-the-third-application)
+  - [9.12. 🧪 CUJ 12: The database restarts uncleanly](#912--cuj-12-the-database-restarts-uncleanly)
+- [10. 🏛 Technical Plan (Architecture)](#10--technical-plan-architecture)
+  - [10.1. 🏛 Shape of the system](#101--shape-of-the-system)
+  - [10.2. 🏛 Crates and binaries](#102--crates-and-binaries)
+  - [10.3. 🏛 Identity: Dual-Key](#103--identity-dual-key)
+  - [10.4. 🏛 Tenancy](#104--tenancy)
+  - [10.5. 🏛 Leases: the unit of work](#105--leases-the-unit-of-work)
+  - [10.6. 🏛 Database roles and connections](#106--database-roles-and-connections)
+  - [10.7. 🏛 Row-Level Security](#107--row-level-security)
+  - [10.8. 🏛 Schema guard at migration time](#108--schema-guard-at-migration-time)
+  - [10.9. 🏛 Monotonic epochs](#109--monotonic-epochs)
+  - [10.10. 🏛 Epoch binding](#1010--epoch-binding)
+  - [10.11. 🏛 The portal kit](#1011--the-portal-kit)
+  - [10.12. 🏛 Entitlement in the Domain layer](#1012--entitlement-in-the-domain-layer)
+  - [10.13. 🏛 The kernel crate](#1013--the-kernel-crate)
+  - [10.14. 🏛 Null boundary](#1014--null-boundary)
+  - [10.15. 🏛 Identity, authentication, and RBAC](#1015--identity-authentication-and-rbac)
+  - [10.16. 🏛 Two binaries and their guards](#1016--two-binaries-and-their-guards)
+  - [10.17. 🏛 Cache](#1017--cache)
+  - [10.18. 🏛 Queues and workflows](#1018--queues-and-workflows)
+  - [10.19. 🏛 Local services](#1019--local-services)
+  - [10.20. 🏛 Observability](#1020--observability)
+  - [10.21. 🏛 Test harness](#1021--test-harness)
+  - [10.22. 🏛 Phasing](#1022--phasing)
+- [11. 🔀 Alternatives Considered](#11--alternatives-considered)
+  - [11.1. 🔀 Alternative A: A single `UUIDv7` primary key, no `BIGINT`](#111--alternative-a-a-single-uuidv7-primary-key-no-bigint)
+  - [11.2. 🔀 Alternative B: Database-generated identity only, Rust-side identity only](#112--alternative-b-database-generated-identity-only-rust-side-identity-only)
+  - [11.3. 🔀 Alternative C: One PostgreSQL schema with table prefixes](#113--alternative-c-one-postgresql-schema-with-table-prefixes)
+  - [11.4. 🔀 Alternative D: One binary, database role, and Herd site per portal](#114--alternative-d-one-binary-database-role-and-herd-site-per-portal)
+  - [11.5. 🔀 Alternative E: One runtime role with a per-transaction scope setting](#115--alternative-e-one-runtime-role-with-a-per-transaction-scope-setting)
+  - [11.6. 🔀 Alternative F: Permanent read grants for Operators, gated by an audited setting](#116--alternative-f-permanent-read-grants-for-operators-gated-by-an-audited-setting)
+  - [11.7. 🔀 Alternative G: No live Operator access, Tenant-approved exports](#117--alternative-g-no-live-operator-access-tenant-approved-exports)
+  - [11.8. 🔀 Alternative H: Entitlement read from a per-lease setting](#118--alternative-h-entitlement-read-from-a-per-lease-setting)
+  - [11.9. 🔀 Alternative I: One binary with a `RequestGuard` for Platform Operators](#119--alternative-i-one-binary-with-a-requestguard-for-platform-operators)
+  - [11.10. 🔀 Alternative J: Session-level `SET`, or one transaction per request](#1110--alternative-j-session-level-set-or-one-transaction-per-request)
+  - [11.11. 🔀 Alternative K: Redirect immediately on revocation](#1111--alternative-k-redirect-immediately-on-revocation)
+  - [11.12. 🔀 Alternative L: A parked-drafts table](#1112--alternative-l-a-parked-drafts-table)
+  - [11.13. 🔀 Alternative M: Locks and sessions in `UNLOGGED` tables](#1113--alternative-m-locks-and-sessions-in-unlogged-tables)
+  - [11.14. 🔀 Alternative N: Hand-rolled `Reader`, `IO`, `State`, and `Writer` in Rust](#1114--alternative-n-hand-rolled-reader-io-state-and-writer-in-rust)
+  - [11.15. 🔀 Alternative O: Shipping Chinook and BFI together](#1115--alternative-o-shipping-chinook-and-bfi-together)
+  - [11.16. 🔀 Alternative P: Two portals instead of three](#1116--alternative-p-two-portals-instead-of-three)
+  - [11.17. 🔀 Alternative Q: Ship the eight monads as the PHP design did](#1117--alternative-q-ship-the-eight-monads-as-the-php-design-did)
+  - [11.18. 🔀 Alternative R: Caching Entitlement lookups in an `UNLOGGED` table](#1118--alternative-r-caching-entitlement-lookups-in-an-unlogged-table)
+  - [11.19. 🔀 Alternative S: Automatic re-signing of drift that only adds access](#1119--alternative-s-automatic-re-signing-of-drift-that-only-adds-access)
+  - [11.20. 🔀 Alternative T: Inertia's `X-Inertia-Version` for epoch drift](#1120--alternative-t-inertias-x-inertia-version-for-epoch-drift)
+  - [11.21. 🔀 Alternative U: Jinja templates with HTMX instead of Inertia and React](#1121--alternative-u-jinja-templates-with-htmx-instead-of-inertia-and-react)
+  - [11.22. 🔀 Alternative V: One crate with module boundaries](#1122--alternative-v-one-crate-with-module-boundaries)
+  - [11.23. 🔀 Alternative W: `SET LOCAL ROLE` on one test connection](#1123--alternative-w-set-local-role-on-one-test-connection)
+  - [11.24. 🔀 Alternative X: An event trigger for the schema guard](#1124--alternative-x-an-event-trigger-for-the-schema-guard)
+  - [11.25. 🔀 Alternative Y: Push only, with no poll](#1125--alternative-y-push-only-with-no-poll)
+- [12. 📐 Non-Functional Requirements](#12--non-functional-requirements)
+- [13. 🧱 Detailed Implementation Plan](#13--detailed-implementation-plan)
+  - [13.1. 🧱 Stage 1: Skeleton and toolchain](#131--stage-1-skeleton-and-toolchain)
+  - [13.2. 🧱 Stage 2: Database roles and the lease runner](#132--stage-2-database-roles-and-the-lease-runner)
+  - [13.3. 🧱 Stage 3: Identity and Dual-Key](#133--stage-3-identity-and-dual-key)
+  - [13.4. 🧱 Stage 4: Subscriptions, Entitlements, and the Application catalog](#134--stage-4-subscriptions-entitlements-and-the-application-catalog)
+  - [13.5. 🧱 Stage 5: Application Contract, impersonation, and the policy function](#135--stage-5-application-contract-impersonation-and-the-policy-function)
+  - [13.6. 🧱 Stage 6: Chinook schema, RLS, the schema guard, and isolation tests](#136--stage-6-chinook-schema-rls-the-schema-guard-and-isolation-tests)
+  - [13.7. 🧱 Stage 7: RBAC and the `EntitledLease`](#137--stage-7-rbac-and-the-entitledlease)
+  - [13.8. 🧱 Stage 8: The kernel crate](#138--stage-8-the-kernel-crate)
+  - [13.9. 🧱 Stage 9: Null-boundary decoders](#139--stage-9-null-boundary-decoders)
+  - [13.10. 🧱 Stage 10: The two portals and the epoch binding](#1310--stage-10-the-two-portals-and-the-epoch-binding)
+  - [13.11. 🧱 Stage 11: Chinook Domain, Inertia surface, and the queue envelope](#1311--stage-11-chinook-domain-inertia-surface-and-the-queue-envelope)
+  - [13.12. 🧱 Stage 12: Cache, storage, Reverb, and the Chinook import](#1312--stage-12-cache-storage-reverb-and-the-chinook-import)
+  - [13.13. 🧱 Stage 13: Observability, the diagnostic commands, and the pool canary](#1313--stage-13-observability-the-diagnostic-commands-and-the-pool-canary)
+  - [13.14. 🧱 Stage 14: BFI](#1314--stage-14-bfi)
+  - [13.15. 🧱 Verification Plan](#1315--verification-plan)
+  - [13.16. 📚 Additional Resources](#1316--additional-resources)
+  - [13.17. 🔔 Future Improvements](#1317--future-improvements)
 
 </details>
 
@@ -101,69 +117,70 @@ related: [docs/0302, docs/030302, docs/030304, docs/030307, docs/030308, docs/03
 
 SaaSamples is a multi-tenant SaaS platform. A customer organisation (a Tenant) pays for access to independent Applications. The Platform switches each Application on or off for that Tenant, according to what it has paid for.
 
-It is built as a Laravel 13 application whose every user-facing surface is a Filament 5 panel. It runs on Laravel Herd with PostgreSQL 18 as its only datastore for both business data and cache. The first two Applications are Chinook (a digital media catalogue, customer, and invoicing workspace) and BFI (a UK cinema box office catalogue). Both are sample domains. The purpose of the project is to show how a platform can host many Applications under one tenancy, security, and billing model. It is not to ship a commercial media business.
+It is built on Laravel Rust (`laravel-rust 0.1.4`) as one Cargo workspace with two compiled binaries. The tenant binary serves the Tenant Admin Portal and the Application Portal. The platform binary serves the Platform Portal. Every user-facing surface is an Inertia v3 page over React 19 and TypeScript. PostgreSQL 19 from Postgres.app, on port `5445`, is the only datastore for both business data and cache. Herd provides Reverb and RustFS, and runs both binaries as native app-server sites. The first two Applications are Chinook (a digital media catalogue, customer, and invoicing workspace) and BFI (a UK cinema box office catalogue). Both are sample domains. The purpose of the project is to show how a platform can host many Applications under one tenancy, security, and billing model. It is not to ship a commercial media business.
 
-Three things set this project apart from a conventional multi-tenant Laravel application, and they drive most of the design:
+Three things set this project apart from a conventional multi-tenant Laravel Rust application, and they drive most of the design:
 
-* **Access is enforced in four layers, not one.** Disabling an Application for a Tenant takes four steps. It hides the Application in the UI and rejects it in Laravel Policies. It makes the Application impossible to construct in the Domain layer. It filters the Application out in PostgreSQL Row-Level Security. No single layer is trusted to carry the rule alone.
-* **The Domain and Application layers cannot represent an absent value as `null`.** Absence is an explicit type. This requires a deliberate boundary, because Eloquent, Livewire, and Filament are all built around nullable values.
+* **Access is enforced in four layers, not one.** Disabling an Application for a Tenant takes four steps. It hides the Application in the UI and rejects it in Laravel Rust policies. It makes the Application impossible to serve in the Domain layer, because no handler can run without an `EntitledLease` for that Application. It filters the Application out in PostgreSQL Row-Level Security. No single layer is trusted to carry the rule alone.
+* **No SQL column is nullable.** Absence is an explicit type in Rust (`Option<T>`) and a row in a separate fact table in PostgreSQL. This requires a deliberate boundary. Laravel Rust maps a nullable column to `Option<T>` without complaint, and the sample data has real gaps.
 * **Identity has two keys.** A `BIGINT` key is used internally for joins and foreign keys. A `UUIDv7` key is used everywhere a value leaves the database: routes, APIs, the Domain layer, Reverb channels, and object storage paths.
 
 ## 2. 🐛 The Problem
 
 **A single rule, "this Tenant may use this Application", has to hold everywhere at once, and the framework gives no single place to put it.**
 
-Filament registers every Resource, Page, Widget, and Global Search provider at boot, before any Tenant is known. Hiding an item from the navigation does not prevent a direct URL, a Livewire action, a queued job, or a WebSocket subscription from reaching it. Livewire makes this harder: every table sort, filter, and form submit posts to one shared endpoint, `/livewire/update`, which carries no Tenant in its URL.
+Laravel Rust registers every route, model, and job at compile time, before any Tenant is known. Hiding a page from the navigation does not prevent a direct URL, a form post, a queued job, or a WebSocket subscription from reaching it. Path-based tenancy helps in one way. Every Inertia request goes to a real route that carries `{tenant}`, so the Tenant is always in the URL. It does not help in another. A tab loaded before a revocation still submits with a valid session and a plausible URL.
 
-**Eloquent's defaults are the wrong shape for this rule.** A single `users` table with an "is admin" flag turns one wrong row into a cross-tenant key. A table owner silently bypasses Row-Level Security. A session setting that says "I am acting as the platform" can be set by any code that runs on that connection. `spatie/laravel-permission` models team scope as a nullable column, which is the exact shape the null-impossible rule forbids.
+**The framework's defaults are the wrong shape for this rule.** A `#[model]` query is not scoped to a Tenant unless a lease has set the context first. Transactions are task-local. Any query on the same connection inside the closure joins the transaction, and any query outside a lease runs with no Tenant setting at all. A table owner silently bypasses Row-Level Security. A session setting that says "I am acting as the platform" can be set by any code that runs on that connection. One binary can hold exactly one session guard, so Platform Operators and Tenant Members cannot have separate guards inside one process.
 
 **The sample data has real gaps.** In Chinook, 977 of 3,503 tracks have no composer and 202 of 412 invoices have no billing state. A `NOT NULL` column cannot hold that. A nullable column is forbidden. The schema needs a third option.
 
-**The PHP functional tooling does not fit out of the box.** PHP has no higher-kinded types, so a monad library is hand-written per type. Existing libraries are not maintained for PHP 8.5. The pipe operator (`|>`) only passes a single value, which makes composing typed errors awkward.
+**Laravel Rust `0.1.4` has gaps that raw SQL and custom code must fill.** Its schema builder emits `bigserial`, not `GENERATED ALWAYS AS IDENTITY`. It has no builder for `tstzrange`, exclusion constraints, RLS policies, or `SECURITY DEFINER` functions. It has no `LISTEN` or `NOTIFY` API. Its `drop_all()` reaches only the schemas on `search_path`. Its test harness redirects only the default connection to a slot database. Each gap is closed in one named place in this design.
 
 ## 3. 🎯 Goals
 
 * **G1 — Subscription controls access.** A Platform Operator can enable or disable any Application for any Tenant from the Platform Portal. The change takes effect on the Tenant's next request.
 * **G2 — Disabling preserves data.** No Tenant data is removed when an Application is disabled. Re-enabling restores access to exactly what was there.
 * **G3 — Tenant isolation is enforced by the database.** A query that runs without Tenant context, or with another Tenant's context, returns an error rather than another Tenant's rows or a silently empty result.
-* **G4 — Every user-facing surface is Filament.** There are exactly three panels: Platform Portal, Tenant Admin Portal, and Application Portal.
-* **G5 — The Domain and Application layers contain no nullable types.** This is enforced by static analysis, not by convention.
+* **G4 — Every user-facing surface is an Inertia page.** There are exactly three portals: Platform Portal, Tenant Admin Portal, and Application Portal. All three are React 19 and TypeScript over one shared portal kit, and each carries its own Hallmark theme tokens.
+* **G5 — No SQL column is nullable, in any schema.** Absence in Rust is `Option<T>` or a fact-table row. A test reads `information_schema.columns` and fails on any nullable column.
 * **G6 — Every entity has a UUIDv7 identity.** All routes, APIs, and stored references outside the database use it.
-* **G7 — Adding an Application does not change the Platform.** Application number three is a new package plus one registry line.
+* **G7 — Adding an Application does not change the Platform.** Application number three is a new crate plus one registry line. Cargo refuses a dependency from one Application crate to another.
 * **G8 — Roles and permissions are scoped per Tenant, per Application.** A Member can be a catalogue editor in Chinook and a read-only viewer in BFI.
-* **G9 — The cache lives in PostgreSQL.** No Redis or Memcached dependency.
-* **G10 — The functional kernel covers the full monad set.** `Option`, `Result`, `Validation`, `NonEmptyList`, `Reader`, `IO`, `State`, and `Writer` all exist and are typed.
+* **G9 — The cache lives in PostgreSQL.** No Redis or Memcached dependency. Laravel Rust offers a `redis` feature, and it stays off.
+* **G10 — The `kernel` crate is idiomatic Rust and free of the framework.** It ships `Validation<E, T>`, `NonEmptyVec<T>`, and the typed UUIDv7 identifiers. Rust's own `Option` and `Result` are the absence and failure types. `EntitledLease<TApp>` lives beside its gate in the `platform` crate, where a private constructor seals it.
+* **G11 — Two binaries, one workspace.** The platform binary and the tenant binary share crates and share one database. Neither binary links the other's handlers. A session from one binary is invalid on the other.
 
 ## 4. 🚫 Non-Goals
 
-* A public, unauthenticated storefront, checkout flow, or marketing pages. All Application surfaces are authenticated Filament panels.
+* A public, unauthenticated storefront, checkout flow, or marketing pages. All Application surfaces are authenticated portals.
 * Live Stripe or Paddle integration. Billing is modelled internally behind a `BillingGateway` port. A provider plugs in later.
 * Subdomain or custom-domain Tenancy with wildcard TLS. Tenancy is path-based in v1.
 * Foreign keys, shared queries, or direct event listeners between Applications. Chinook and BFI never reference each other.
 * Tenant-defined database schemas or runtime DDL.
 * Redistribution of BFI box office data under an open licence. The source data is not openly licensed.
-* High availability, read replicas, or horizontal scaling. This runs on one Herd machine.
+* High availability, read replicas, horizontal scaling, or deployment to Laravel Cloud. This runs on one machine under Herd.
 
 ## 5. ❓ Open Questions
 
-None open.
+None open as design questions. Five framework claims are not yet verified. Each one is listed under "What the framework does not provide" in the Re-Platform Decisions, and each is assigned to a Wayfinder spike.
 
 ## 6. ✅ Resolved Questions
 
 * **Q1 — Cast and director credits for BFI (resolved 2026-12-01).** Source credits from Wikidata (CC0). No synthetic fixtures.
-* **Q2 — Visual direction (resolved 2026-12-01).** Delegated to the designer. Each of the three panels gets its own theme and token set, so a user can tell at a glance which portal they are in.
+* **Q2 — Visual direction (resolved 2026-12-01).** Delegated to the designer. Each of the three portals gets its own Hallmark theme and token set. A user can tell at a glance which portal they are in.
 * **Q3 — Chinook workflows (resolved 2026-12-01).** The Application Portal exposes all three: catalogue curation, invoicing, and audio preview.
-* **Q4 — Monads (resolved 2026-12-01).** All eight stay. A monad that fails the PHPStan spike (S-338) is a candidate for reshaping, not for removal.
-* **Q5 — Mid-session revocation (resolved 2026-12-01).** Block and preserve in tab.
-  * On an epoch mismatch, the server rejects writes with `409`. The Filament component stays mounted, with its form state intact, behind a modal. The modal reads "This Application was disabled for your organisation. Your changes are kept in this tab until you leave."
-  * Read-only components redirect to the Application-disabled page. No new tables are needed. The draft lives in browser memory only, and is lost if the tab closes. A Reverb push and a periodic epoch poll both trigger the check.
-  * C, redirect immediately, was chosen first and then withdrawn in favour of A.
-  * **On re-enable while the tab is still open**, the modal offers a Reconnect action. Reconnect gets the current epochs, re-signs the snapshot, and leaves the form state untouched, so the user can submit. If the underlying record changed while the Application was dark, the submit fails validation and the conflicting fields are shown. A preserved draft is therefore always submittable once access returns.
+* **Q4 — Monads (replaced on 2026-12-02).** The 2026-12-01 ruling kept all eight PHP monads. The Laravel Rust ruling, R2 below, replaces that. Rust's `Option` and `Result` are native, and `kernel` ships only what Rust lacks.
+* **Q5 — Mid-session revocation (resolved 2026-12-01, restated for Inertia on 2026-12-02).** Block and preserve in tab.
+  * On an epoch mismatch, the server rejects the request with `409`. The React page stays mounted, with its form state intact, behind a modal. The modal reads "This Application was disabled for your organisation. Your changes are kept in this tab until you leave."
+  * Read-only pages redirect to the Application-disabled page. No new tables are needed. The draft lives in browser memory only, and is lost if the tab closes. A Reverb push, the three event triggers, and a periodic epoch poll all trigger the check. R11 lists them.
+  * Redirect immediately was chosen first and then withdrawn in favour of block and preserve.
+  * **On re-enable while the tab is still open**, the modal offers a Reconnect action. Reconnect gets the current epochs, re-signs the token, and leaves the form state untouched, so the user can submit. If the underlying record changed while the Application was dark, the submit fails validation and the conflicting fields are shown. A preserved draft is therefore always submittable once access returns.
 * **Q6 — RustFS presign host (resolved 2026-12-01).** `https://rustfs.herd.test`. The S3 endpoint, the temporary-URL host, and the host the browser calls must all be this value.
 
 ## 7. 🔍 Reconciliation Against the Brief
 
-This draft was written from `build/egm_artefacts/concepts_brief.md`. Every place the two disagree is listed here. In each case the author ruled for the draft on 2026-12-01, and the brief is superseded.
+This draft was first written from `build/egm_artefacts/concepts_brief.md` on 2026-12-01. Every place the two disagreed is listed here. In each case the author ruled for the draft, and the brief is superseded. The stack-specific rows describe the PHP design and are themselves superseded by the Re-Platform Decisions.
 
 | # | The brief says | The draft says | Authority |
 | --- | --- | --- | --- |
@@ -177,13 +194,82 @@ This draft was written from `build/egm_artefacts/concepts_brief.md`. Every place
 
 Items 3 and 4 remove two mechanisms the brainstorm proposed. They are recorded under Alternatives Considered so they are not proposed again without the reason being known.
 
-## 8. 🧪 Critical User Journeys (CUJs)
+## 8. 🔁 Re-Platform Decisions
 
-Each journey states its preconditions, its trigger, and what must be true afterwards. The "Then" clauses are the acceptance criteria.
+On 2026-12-02 the author moved the platform from Laravel 13 with Filament 5 panels on PHP 8.5 to Laravel Rust. The trigger was a working sample at `~/Herd/myrustapp`, built with `laravel new example-app --rust`. Ten grilling questions were put to the author in two rounds. Each decision below is the author's answer, with the reasoning that was put to them. The domain model is unchanged. The glossary at `CONTEXT.md` needed no edit.
 
-### 8.1. 🧪 CUJ 1: A Platform Operator disables an Application for a Tenant
+### 8.1. 🔁 The ten decisions
 
-* **Given**: Tenant "Acme" has an active Subscription with the Chinook Add-on. A Member of Acme is viewing the Chinook track list in a Filament table. `platform.tenant_epochs` holds Acme's `tenant_epoch` at 4.
+* **R1 — Portals (Q1, yes).** Laravel Rust has no admin panel framework. The three Filament panels become three Inertia v3 portals over React 19, TypeScript, and Tailwind 4, with the stack `myrustapp` ships. They share one portal kit of table, form, and dialog components. Each portal has its own Hallmark theme tokens. The cost is accepted: the kit replaces what the panel framework gave for free, and without it three portals drift.
+* **R2 — The kernel (Q2, yes).** Rust has no `null`. `Option<T>` and `Result<T, E>` are in the prelude, and `?` does what the pipe operator did. Hand-rolled `Reader`, `IO`, `State`, and `Writer` would fight Tokio's `Send` bounds and add nothing. `kernel` keeps `Validation<E, T>` for error accumulation, `NonEmptyVec<T>`, and the typed identifiers. `EntitledLease<TApp>` moves beside its gate in the `platform` crate, so a private constructor seals it. This reverses the 2026-12-01 ruling that kept all eight. See Alternatives N and Q.
+* **R3 — Absence (Q3, yes).** The zero-`NULL` schema stays, with the same fact tables. Rust's `Option<T>` is the explicit absence type in Domain and adapters, because it is a type and not a nullable reference. G5 changes from "no nullable types in Domain" to "no nullable column in any schema".
+* **R4 — Workspace (Q4, yes).** The five Composer path packages become a Cargo workspace of five library crates and two binary crates. Cargo enforces the one-directional dependency rule at compile time, where PHP needed arch tests. A module-boundary fallback was authorised only if a framework macro blocked multi-crate models. None does.
+* **R5 — Two binaries (Q6, no to one binary).** Laravel Rust allows one session guard per binary and panics on a second. The author chose two binaries over a custom `RequestGuard` for Operators. The platform binary serves `/platform`. The tenant binary serves `/tenant/{tenant}` and `/app/{tenant}`. Each has its own session guard, its own `APP_KEY`, and its own Herd site. CUJ 10's separate guard and separate cookie are now properties of the process boundary and the origin, not of configuration. The cost is accepted: the unified `/` login hub lives on the tenant site only, and an Operator signs in again on the platform site. See Alternative I.
+* **R6 — Dual-Key stays (Q7, yes).** The Composer-package argument for `BIGINT` keys no longer applies, so the question was put again. Dual-Key stays for two reasons. Composite foreign keys across the fact tables stay 16 bytes instead of 32. Internal keys never appear in a URL, a channel name, or a storage path.
+* **R7 — Epoch binding without snapshots (Q8, yes).** Livewire's signed snapshot has no counterpart. Every Inertia request after the first carries an HMAC-signed `X-SaaSamples-Epoch` header. Inertia's own `X-Inertia-Version` mechanism is not used for drift, because its `409` forces a full page reload and destroys the form state Q5 preserves. On drift, the server answers `409` with a JSON body and no `X-Inertia-Location`. A React handler opens the block-and-preserve modal. See Alternative T.
+* **R8 — Queued jobs and workflows (Q9, yes).** A job whose Entitlement was revoked ends with `attempt.delete()` inside job middleware, after a `platform.job_outcomes` row records `EntitlementRevoked`. `attempt.fail()` would write `failed_jobs`, which CUJ 5 forbids. Long multi-step work uses `#[workflow]`, whose steps checkpoint across restarts.
+* **R9 — Local services (Q10).** The phasing stays 1a, then 1b, then 2. PostgreSQL is the user's Postgres.app `19.0` on `127.0.0.1:5445`, not Herd's `18.0` on `5437`. Herd provides Reverb and RustFS. `uuidv7()` was run on that server on 2026-12-02 and returned a version 7 value.
+* **R10 — Process (Q5, yes).** Round 2 of grilling comes first. A five-frame divergent exploration on the three riskiest shifts comes second. This revision follows, in both design copies, the Wayfinder map, and Linear.
+
+### 8.2. 🔁 Facts verified in `laravel-rust 0.1.4` and `myrustapp`
+
+These were read from the installed crate sources under `~/.cargo/registry` and the sample project on 2026-12-02. Design text that depends on one names it.
+
+| Area | What `0.1.4` provides |
+| --- | --- |
+| Toolchain | `rustc 1.100.1`, edition `2024`, `laravel-rust 0.1.4`, SQLx `0.9.1`, Axum `0.8`, Tokio. A binary crate keeps `[lib] name = "app"`, which `#[laravel::test]` and attribute discovery expect |
+| Frontend | Inertia `3.8.0`, React `19.3`, TypeScript `5.9`, Tailwind `4.3`, Vite Plus `8.3`, Bun `1.4.5`. Live props need `@inertiajs/react` at `3.11` or later, plus the Echo packages, which the sample does not install |
+| Connections | Named connections are first-class. `database.add_connection`, `db::connection("name")`, `db::using_connection("name", async { ... })`, and `#[model(connection = "name")]` |
+| Transactions | Task-local. `db::connection("name")?.transaction(async |tx| { ... })`. Plain `BEGIN`, and a nested call becomes a savepoint. Model queries take no `tx` and join the task's transaction |
+| Schemas | `#[model(table = "platform.tenants")]` and `db::table("chinook.albums")` compile to quoted, schema-qualified names |
+| Models | One `#[key]` per model. Relations are single-column. Non-`Option` fields are required at compile time in `create!` |
+| Auth | One session guard per binary. Further user types use a `RequestGuard`. Policies are `#[policy]` impl blocks. There is no Gate API |
+| Cache | `memory`, `database`, `redis`, `failover`, and `discard`. The database store takes one connection for values and another for locks. Lock operations run `outside_transaction()` |
+| Queues | `database` on PostgreSQL, `redis`, `sqs`, and `sync`. Job middleware is `#[laravel::queue::middleware]`. `attempt.delete()` drops a job without writing `failed_jobs`. Claiming is an optimistic compare-and-set on `attempts`, not `SKIP LOCKED` |
+| Workflows | `#[workflow]` with checkpointed steps. `workflow::fatal(err)` ends a run without retry |
+| Broadcasting | The `reverb` feature. `#[event(broadcast(private = "..."))]`. Channel authorisation lives in `routes/channels.rs`. Publishing waits for commit by default |
+| Storage | The `s3` feature. `storage::temporary_url(path, ttl)`. Endpoint and path-style addressing come from the disk config |
+| Testing | `#[laravel::test]` runs tests in parallel. `refresh_database()` leases slot databases named `<db>_N` for the default connection. It pins every other connection into a single-connection outer transaction, as reported from the crate source on 2026-12-02 and not yet run |
+| Herd | Herd runs Laravel Rust sites natively through its app-server, and `herd secure` rewrites `vite.config.ts` for the site certificate. Herd proxies each site to the binary over loopback, so the binary calls `trust_proxies(["127.0.0.1", "::1"])`. Without it every absolute URL says `http` on a secured site. The spike measured this on 2026-12-02. On this machine a Caddy container is the TLS edge, and Herd's nginx is its plain-HTTP backend on `127.0.0.1:18080`. Herd's proxy config stamps `X-Forwarded-Proto` with its own scheme, which is `http` there. The overlay tool was patched on 2026-12-03 to pass the front's value on. Built on the earlier tool, a site says `http` even with `trust_proxies` |
+| Browsers and TLS | `crypto.randomUUID` exists only in a secure context, an `https://` page or localhost. It is undefined in Safari and in Chrome on an unsecured `.test` site. The spike's page threw at module scope on 2026-12-02. `crypto.getRandomValues` works on both. A page on `https://` opens `wss://` only, so Reverb needs a certificate |
+| Reverb and TLS | `reverb:start --hostname=<name>` loads Herd's certificate for that name and serves `wss://` (measured 2026-12-02). The framework's own `reverb:start` reads `REVERB_SERVER_TLS_CERT` and `REVERB_SERVER_TLS_KEY` (read in source, not run). The server publishes to the `REVERB_SCHEME`, `REVERB_HOST`, and `REVERB_PORT` the browser uses. Behind the Caddy front Reverb needs no certificate of its own. The upgrade on `wss://reverb.herd.test` answered `101` on 2026-12-03 |
+
+### 8.3. 🔁 What the framework does not provide
+
+Each row names where this design closes the gap, and which stage or spike verifies it.
+
+| Gap | Closed by | Verified in |
+| --- | --- | --- |
+| `table.id()` emits `bigserial`, not `GENERATED ALWAYS AS IDENTITY` | Raw SQL in every table-creation migration | Stage 2 |
+| No builder for `tstzrange`, `EXCLUDE`, RLS policies, or `SECURITY DEFINER` | Raw SQL in migrations | Stages 4, 5, 6 |
+| No `LISTEN` or `NOTIFY` API | `laravel::db::sqlx::postgres::PgListener`, the re-exported SQLx listener | Phase 1b |
+| No read-only transaction mode | `SET TRANSACTION READ ONLY` as the first statement of a read lease | Spike "PG 19 RLS, Lease, and Test Harness" |
+| One session guard per binary | Two binaries | Stage 10 |
+| Two binaries in one workspace both need `[lib] name = "app"` | Cargo 1.100.1 warns that they collide on `target/debug/libapp.rlib`. Give each binary its own `target-dir` if the warning becomes an error | Spike "Laravel Rust Portals and Epoch", 2026-12-02 |
+| No composite-key relations on `#[model]` | Composite foreign keys in DDL, explicit `db::table` joins, and no relation ever read across Tenants | Stage 6 |
+| `refresh_database()` pins every non-default connection into one outer transaction, where a read lease cannot run and one role cannot see another's write | A custom test boot that builds the runtime-role connections as ordinary connections on the leased slot database | Spike "PG 19 RLS, Lease, and Test Harness" |
+| A lease future cancelled between statements returns its connection to the pool | A post-test canary on every pooled connection, and a spike that cancels leases on purpose | Spike "PG 19 RLS, Lease, and Test Harness" |
+| `drop_all()` reaches only schemas on `search_path` | The migrator connection sets `search_path` to every schema | Spike "PG 19 RLS, Lease, and Test Harness" |
+| Whether a crate can register routes | The crate's `ServiceProvider::register` calls `app.routing().web(...)`, and the binary adds the provider with `with_providers` | Spike "Laravel Rust Portals and Epoch", 2026-12-02 |
+| `https://reverb.herd.test` on port 443 failed from curl on this machine on 2026-12-02. Herd's nginx held loopback ports 80 and 443, so the Caddy front never saw the request | The Caddy overlay was applied on 2026-12-03. `wss://reverb.herd.test` then answered `101`, so Herd's own Reverb carries the socket. The server's publish to that name is not measured | Phase 1b |
+| Whether a `409` JSON body reaches React without a hard reload | Inertia's `httpException` event, cancelled by the page, on a response with no `X-Inertia-Location` and no `X-Inertia` header | Spike "Laravel Rust Portals and Epoch", 2026-12-02. Holds. The `error` hook never fires |
+| Whether Inertia resolves pages from several folders | A `createInertiaApp` resolver that globs every crate's `resources/js/pages`, over one hoisted `node_modules` | Spike "Laravel Rust Portals and Epoch", 2026-12-02. Holds under that condition |
+| Whether `clippy.toml` bans `laravel::db::` free functions | `disallowed-methods` in each Application crate | Stage 1 |
+| Whether a migration runs inside one transaction | The end-of-migration schema guard assumes that it does | Spike "PG 19 RLS, Lease, and Test Harness" |
+
+--------------------------------------------------------------------------------
+
+### 8.4. 🔁 A ruling after the draft
+
+* **R11 — Epoch triggers (ruled 2026-12-02).** The author asked why a poll stands next to Reverb, and ruled "event-driven plus a periodic poll leveller". A push is edge-triggered. It tells a tab that a change happened, at that moment, if the socket is up. A poll is level-triggered. It tells the tab what is true now. Both stay. In Phase 1a the periodic poll is the only signal, because Reverb is Phase 1b. In Phase 1b three client events also call the poll at once. The socket reconnects, the tab becomes visible, or Echo reports a disconnect. The periodic timer stays under them as the floor, for a socket that dies without Echo noticing. Its cadence does not change. Push alone was rejected. See Alternative Y.
+
+## 9. 🧪 Critical User Journeys (CUJs)
+
+Each journey states its preconditions, its trigger, and what must be true afterwards. The "Then" clauses are the acceptance criteria. A journey that crosses the two binaries is tested on each side against the same database. One script that boots both runs it end to end. See "Test harness".
+
+### 9.1. 🧪 CUJ 1: A Platform Operator disables an Application for a Tenant
+
+* **Given**: Tenant "Acme" has an active Subscription with the Chinook Add-on. A Member of Acme is viewing the Chinook track list in an Application Portal table. `platform.tenant_epochs` holds Acme's `tenant_epoch` at 4.
 * **When**: A Platform Operator opens Acme in the Platform Portal and sets Chinook to disabled.
 * **Then**:
   * The Entitlement Ledger gains one append-only entry recording the change, the Operator, and the reason code.
@@ -192,7 +278,7 @@ Each journey states its preconditions, its trigger, and what must be true afterw
   * Acme's next request that touches a `chinook.*` table is rejected. The Member sees the Application-disabled page or the revocation modal, not an empty table.
   * The Platform Portal shows Chinook as disabled for Acme, with the Operator's name and the time.
 
-### 8.2. 🧪 CUJ 2: A Member opens an Application they are not entitled to
+### 9.2. 🧪 CUJ 2: A Member opens an Application they are not entitled to
 
 * **Given**: Acme has no BFI Entitlement. A Member of Acme is authenticated.
 * **When**: The Member navigates directly to `/app/acme/bfi/films`.
@@ -201,45 +287,45 @@ Each journey states its preconditions, its trigger, and what must be true afterw
   * The response is an explicit "not entitled" page with the Application's name. It is not a 404 and not an empty list.
   * A refusal record is written with the Member, Tenant, Application, and a correlation identifier.
 
-### 8.3. 🧪 CUJ 3: Two Tenants share an Application without seeing each other's data
+### 9.3. 🧪 CUJ 3: Two Tenants share an Application without seeing each other's data
 
 * **Given**: Acme and Tenant "Globex" both have Chinook enabled. Each has created its own albums.
 * **When**: A Member of Acme lists, searches, sorts, filters, and exports albums, including by guessing a Globex album's UUID.
 * **Then**:
   * Every result set contains only Acme albums.
   * A request for a Globex album's UUID returns the same "not found" response as a UUID that does not exist. The two cases are indistinguishable to the Member.
-  * Every query in the request ran with `app.tenant_id` set to Acme. This is verified by the query log, not assumed.
+  * Every query in the request ran with `app.tenant_id` set to Acme. The test reads the `db::listen` query log to prove it. It does not assume it.
 
-### 8.4. 🧪 CUJ 4: A stale Livewire snapshot is replayed after a revocation
+### 9.4. 🧪 CUJ 4: A stale signed epoch token is replayed after a revocation
 
 * **Given**: A Member of Acme has the Chinook track list open in two tabs. Tab 1 was loaded while Acme's `tenant_epoch` was 4. Acme's Chinook Entitlement is then revoked, which raises the epoch to 5, and then restored, which raises it to 6.
-* **When**: The Member clicks a column sort in tab 1, which sends a snapshot signed at epoch 4.
+* **When**: The Member clicks a column sort in tab 1, which sends an `X-SaaSamples-Epoch` token signed at epoch 4.
 * **Then**:
-  * The epoch check runs before Livewire hydrates any model or runs any query against a `chinook.*` table.
-  * The write is rejected with `409`. No domain query runs.
-  * The component stays mounted. The modal appears with a Reconnect action.
-  * When the Member activates Reconnect, the snapshot is re-signed at epoch 6 and the sort succeeds without a page reload.
+  * The epoch check runs in middleware, before any handler runs and before any query against a `chinook.*` table.
+  * The request is rejected with `409` and a JSON body. No domain query runs.
+  * The page stays mounted. The modal appears with a Reconnect action. No full page reload happens.
+  * When the Member activates Reconnect, the client receives a token signed at epoch 6 and the sort succeeds without a page reload.
 
-### 8.5. 🧪 CUJ 5: A queued job outlives its Entitlement
+### 9.5. 🧪 CUJ 5: A queued job outlives its Entitlement
 
-* **Given**: A Member of Acme starts a large catalogue export, which is queued. Acme's Chinook Entitlement is revoked before the worker picks up the job.
-* **When**: The worker starts the job.
+* **Given**: A Member of Acme queues a large catalogue export. Acme's Chinook Entitlement is revoked before the worker picks up the job.
+* **When**: The worker picks up the job.
 * **Then**:
   * The job middleware opens a transaction, sets the Tenant context, and checks the Entitlement before running any job logic.
   * The job ends with a terminal `EntitlementRevoked` outcome. It is not retried.
-  * The job does not appear in `failed_jobs` as an error. It appears in a job-outcome log with the revocation reason and the Tenant.
+  * The job does not appear in `failed_jobs` as an error. It appears in `platform.job_outcomes` with the revocation reason and the Tenant. It is removed from the queue with `attempt.delete()`.
   * No `chinook.*` table was queried.
 
-### 8.6. 🧪 CUJ 6: A query runs with no Tenant context
+### 9.6. 🧪 CUJ 6: A query runs with no Tenant context
 
-* **Given**: A developer writes a new Eloquent query against a tenant-owned table and forgets to wrap it in a lease. This runs in a test under the runtime role.
+* **Given**: A developer writes a new `#[model]` query against a tenant-owned table and leaves out the lease. This runs in a test under the runtime role.
 * **When**: The test executes the query.
 * **Then**:
   * PostgreSQL raises an error. The query does not return an empty result.
   * The error names the missing setting.
-  * The test fails, so the mistake is caught in the test suite and not in production.
+  * The test fails, so the mistake is caught in the test suite and not on the Herd site.
 
-### 8.7. 🧪 CUJ 7: A Platform Operator's action is rolled back
+### 9.7. 🧪 CUJ 7: A Platform Operator's action is rolled back
 
 * **Given**: A Platform Operator changes a Tenant's Plan from the Platform Portal. The change writes an audit entry.
 * **When**: A later statement in the same transaction fails and the transaction rolls back.
@@ -247,7 +333,7 @@ Each journey states its preconditions, its trigger, and what must be true afterw
   * The Tenant's Plan is unchanged.
   * The audit entry is still present, and it records that the action was attempted and rolled back. It was written on a separate connection and was not part of the rolled-back transaction.
 
-### 8.8. 🧪 CUJ 8: An Application is disabled and then re-enabled
+### 9.8. 🧪 CUJ 8: An Application is disabled and then re-enabled
 
 * **Given**: Acme has 312 albums and 4,006 tracks in Chinook.
 * **When**: A Platform Operator disables Chinook for Acme, waits one week, and re-enables it.
@@ -256,35 +342,35 @@ Each journey states its preconditions, its trigger, and what must be true afterw
   * A Member of Acme can open, edit, and export them.
   * No migration, backfill, or repair step was needed.
 
-### 8.9. 🧪 CUJ 9: A Member holds different roles in two Applications
+### 9.9. 🧪 CUJ 9: A Member holds different roles in two Applications
 
 * **Given**: Member "Dana" is `CatalogEditor` in Chinook and `Viewer` in BFI, within Acme. Both Applications are enabled.
 * **When**: Dana opens a Chinook album and edits its title, then opens a BFI film and tries to edit its title.
 * **Then**:
   * The Chinook edit succeeds.
-  * The BFI edit is refused with a "not permitted" response. The edit action is not rendered in the BFI UI.
+  * The BFI edit is refused with a "not permitted" response. The edit action is not rendered in the BFI pages.
   * Dana's `principal_epoch` changes only when an Administrator edits Dana's roles, not when Dana switches Application.
 
-### 8.10. 🧪 CUJ 10: A Tenant Administrator cannot reach the Platform
+### 9.10. 🧪 CUJ 10: A Tenant Administrator cannot reach the Platform
 
 * **Given**: A Member is a Tenant Administrator of Acme and holds the strongest tenant-scoped role that exists.
-* **When**: The Member requests `/platform/tenants/globex`, or attempts to grant themselves a `platform`-scoped role through any form or forged request.
+* **When**: The Member sends two requests to the platform site. One asks for `/platform/tenants/globex` with the tenant site's session cookie copied in. The other grants themselves a `platform`-scoped role through a forged form.
 * **Then**:
-  * `/platform` refuses the request, because the Platform Portal uses a different guard with a different session from the tenant panels.
+  * The platform site refuses the request. The Platform Portal is served by the platform binary on its own origin. It verifies sessions with its own `APP_KEY`, so a cookie minted by the tenant binary fails verification and counts as a guest.
   * The grant is refused by the "thymic" grant validator, because a tenant-scoped Administrator may not create a `platform`-scoped assignment.
   * Both attempts are recorded as refusals.
 
-### 8.11. 🧪 CUJ 11: Adding the third Application
+### 9.11. 🧪 CUJ 11: Adding the third Application
 
 * **Given**: Chinook and BFI are deployed and working.
-* **When**: A developer adds Application "Library" as a new Composer package and adds one line to the Application registry.
+* **When**: A developer adds Application "Library" as a new workspace crate, adds it to `apps/tenant/Cargo.toml`, and adds one line to the Application registry in `apps/tenant/src/app.rs`.
 * **Then**:
-  * `composer install` and `php artisan migrate` create a `library` schema with Library's tables, RLS policies, and Dual-Key columns.
-  * Library's Resources appear in the Application Portal, gated by Entitlement, with no edit to any Platform file.
+  * `cargo build` and `laravel migrate` create a `library` schema with Library's tables, RLS policies, and Dual-Key columns.
+  * Library's pages appear in the Application Portal, gated by Entitlement, with no edit to any file under `crates/platform/` or `apps/platform/`.
   * The generated isolation test matrix includes Library and passes: a Tenant with only Chinook reads nothing from Library.
-  * A test that diffs the Platform package against its previous commit reports no change.
+  * A test that diffs `crates/platform/` and `apps/platform/` against their previous commit reports no change.
 
-### 8.12. 🧪 CUJ 12: The database restarts uncleanly
+### 9.12. 🧪 CUJ 12: The database restarts uncleanly
 
 * **Given**: The system is running with entries in the read cache and two held distributed locks.
 * **When**: PostgreSQL crashes and recovers.
@@ -293,69 +379,87 @@ Each journey states its preconditions, its trigger, and what must be true afterw
   * The read cache is empty and is rebuilt on demand from source tables. No business decision depends on a cache entry that cannot be rebuilt.
   * No Entitlement or permission decision was served from the cache during the gap, because those are never cached across requests.
 
-## 9. 🏛 Technical Plan (Architecture)
+--------------------------------------------------------------------------------
 
-### 9.1. 🏛 Shape of the system
+## 10. 🏛 Technical Plan (Architecture)
 
-The repository is a Laravel 13 application whose own `app/` directory holds glue only: panel providers, exception handling, console kernel. Everything else lives in Composer path packages with a one-directional dependency rule.
+### 10.1. 🏛 Shape of the system
+
+The repository is one Cargo workspace. Two binary crates under `apps/` hold glue only: `main.rs`, `app.rs`, routes, middleware, handlers, and Inertia pages. Five library crates under `crates/` hold everything else, with a one-directional dependency rule that Cargo enforces.
 
 ```text
-            ┌─────────────────────────────────────────────────────┐
-            │  Browser                                             │
-            │  /platform  ·  /tenant/{tenant}  ·  /app/{tenant}    │
-            └───────┬─────────────────┬──────────────────┬──────────┘
-                    │                 │                  │
-            ┌───────▼──────┐  ┌───────▼───────┐  ┌───────▼───────┐
-            │  Platform    │  │  Tenant Admin  │  │  Application  │
-            │  Portal      │  │  Portal        │  │  Portal       │
-            │  (Filament)  │  │  (Filament)    │  │  (Filament)   │
-            └───────┬──────┘  └───────┬───────┘  └───────┬───────┘
-                    │                 │                  │
-            ┌───────▼─────────────────▼──────────────────▼─────────┐
-            │  Platform-owned request pipeline                     │
-            │  TenantResolver · Lease runner · Epoch guard · RBAC  │
-            └───────┬─────────────────┬──────────────────┬─────────┘
-                    │                 │                  │
-             ┌──────▼──────┐   ┌──────▼───────┐   ┌──────▼──────┐
-             │  platform/   │   │ applications │   │  kernel/     │
-             │  (Contracts, │   │  /Chinook/   │   │  (8 monads,  │
-             │   Domain,    │   │  /Bfi/       │   │   no Laravel)│
-             │   Filament)  │   │  /Library/   │   │             │
-             └──────┬───────┘   └──────┬───────┘   └─────────────┘
-                    │                  │
-            ┌───────▼──────────────────▼──────────────────────────┐
-            │  PostgreSQL 18                                         │
-            │  schemas: public · platform · chinook · bfi · ...    │
-            │  roles:   role_migrator · role_platform ·            │
-            │           role_tenant · role_impersonator ·          │
-            │           role_auth_bootstrap                         │
-            └───────────────────────────────────────────────────────┘
+            ┌──────────────────────────────────────────────────────────────┐
+            │  Browser                                                      │
+            │  platform.saasamples.test   ·   saasamples.test               │
+            └───────┬──────────────────────────────┬───────────────────────┘
+                    │ own origin, cookie, key      │ own origin, cookie, key
+            ┌───────▼──────────────┐      ┌────────▼───────────────────────┐
+            │  apps/platform       │      │  apps/tenant                    │
+            │  Platform Portal     │      │  /tenant/{tenant}  /app/{tenant}│
+            │  session guard       │      │  session guard                  │
+            │  Inertia + React     │      │  Inertia + React                │
+            └───────┬──────────────┘      └────────┬───────────────────────┘
+                    │                              │
+            ┌───────▼──────────────────────────────▼───────────────────────┐
+            │  crates/platform                                               │
+            │  public surface: tenancy only                                  │
+            │  TenantResolver · Lease runner · Entitlement gate · RBAC      │
+            └───────┬──────────────────────────────┬───────────────────────┘
+                    │                              │
+            ┌───────▼──────────────┐   ┌───────────▼───────────────────────┐
+            │  crates/platform-    │   │  Application crates (tenant only)  │
+            │  contracts           │   │  app-chinook · app-bfi · ...       │
+            │  ApplicationContract │   │  domain · handlers · pages · SQL   │
+            │  AssetStore          │   │                                   │
+            └───────┬──────────────┘   └───────────┬───────────────────────┘
+                    │                              │
+            ┌───────▼──────────────────────────────▼───────────────────────┐
+            │  crates/kernel                                                 │
+            │  Validation · NonEmptyVec · typed UUIDv7 identifiers          │
+            │  no dependency on laravel-rust                                  │
+            └───────┬───────────────────────────────────────────────────────┘
+                    │
+            ┌───────▼──────────────────────────────────────────────────────┐
+            │  PostgreSQL 19  (Postgres.app, 127.0.0.1:5445)                 │
+            │  schemas: public · platform · chinook · bfi · ...              │
+            │  roles:   role_migrator · role_platform · role_tenant ·        │
+            │           role_impersonator · role_auth_bootstrap              │
+            └───────────────────────────────────────────────────────────────┘
 ```
 
-**Dependency rule.** `applications/*` import `platform/Contracts` and `kernel/` and nothing else. `platform/` imports `kernel/`. Nothing imports `applications/*` except the root `composer.json` and a one-line Application registry. Laravel's container is the only thing that knows every Application exists.
+**Dependency rule.** `crates/kernel` depends on nothing in the workspace. `crates/platform-contracts` depends on `kernel`. `crates/platform` depends on `kernel` and `platform-contracts`. Each Application crate depends on `kernel` and `platform-contracts`, and on the `tenancy` module of `platform`. `apps/tenant` depends on all of them. `apps/platform` depends on `kernel`, `platform-contracts`, and `platform`, and on no Application crate. Cargo refuses every other edge. The tenant binary's `app.rs` is the only file outside an Application crate that names it.
 
-### 9.2. 🏛 Packages
+**Public surface of `platform`.** Only its `tenancy` module is `pub`. The lease types, the lease runner, the entitlement gate, the epoch types, and the RBAC types are there. Everything else in the crate is `pub(crate)`. An Application crate can reach the lease and the gate, and no other part of the Platform.
 
-| Package | Owns | May not |
+**Registration from a crate.** Laravel Rust discovers attributes in the `app` crate only. Each library crate that ships migrations, listeners, or commands implements `ServiceProvider` and calls `config.discover`, `app.discover`, and `app.migrations().add(laravel::db::migrations!("database/migrations"))`. A crate that ships migrations has its own `build.rs`. Models, jobs, and workflows register through `inventory` without a call.
+
+### 10.2. 🏛 Crates and binaries
+
+| Crate or binary | Owns | May not |
 | --- | --- | --- |
-| `kernel/` | The eight monads, `EntitledLease<TApp>`, `Uuid7`, `TenantId`, `ApplicationId` | Import Laravel, Eloquent, or any other package |
-| `platform/` | Contracts, Tenancy, Subscriptions, Entitlements, RBAC, the three panels' shells, `platform` schema migrations, the Application registry | Import any `applications/*` package |
-| `applications/Chinook/` | Domain, Application services, Eloquent adapters, Filament Resources, `chinook` schema migrations | Import `platform/` outside `Contracts`, import `applications/Bfi/`, reference a `bfi.*` table |
-| `applications/Bfi/` | The same, for `bfi` | The same, mirrored |
-| `app/` | Service providers, panel registration, exception handling, console kernel | Hold domain logic |
+| `crates/kernel` | `Validation`, `NonEmptyVec`, `Uuid7`, `TenantId`, `ApplicationId`, `ActorId`, `LeaseId` | Depend on `laravel-rust` or any workspace crate |
+| `crates/platform-contracts` | `ApplicationMarker`, `ApplicationContract`, `ApplicationManifest`, `PortalContribution`, `AssetStore`, `BillingGateway` | Depend on `laravel-rust`, or on `platform` |
+| `crates/platform` | Tenancy, Subscriptions, Entitlements, RBAC, `platform` schema migrations, both portals' shells, epoch binding | Depend on any Application crate |
+| `crates/app-chinook` | Domain, handlers, `#[model]` types, Inertia pages, `chinook` schema migrations and seeders | Depend on `crates/app-bfi`, reference a `bfi.*` table |
+| `crates/app-bfi` | The same, for `bfi` | The same, mirrored |
+| `apps/platform` | Platform Portal: `app.rs`, routes, middleware, handlers, pages, its session guard | Depend on an Application crate, hold domain logic |
+| `apps/tenant` | Tenant Admin Portal and Application Portal, the Application registry, the only binary that runs migrations | Hold domain logic, reach `platform` outside `tenancy` |
+| `packages/portal-ui` | The shared table, form, and dialog kit, and three Hallmark token files | Hold a page of its own |
 
-### 9.3. 🏛 Identity: Dual-Key
+### 10.3. 🏛 Identity: Dual-Key
 
 Every owned table has two keys.
 
 | Column | Type | Purpose | Visible to |
 | --- | --- | --- | --- |
-| `id` | `BIGINT GENERATED ALWAYS AS IDENTITY`, primary key | Joins, foreign keys, Eloquent relations | `Infrastructure/Eloquent/` only |
-| `uuid` | `UUID NOT NULL DEFAULT uuidv7()`, unique per Tenant | Routes, APIs, Domain entities, Reverb channels, object storage paths | Everything outside the Eloquent adapter |
+| `id` | `BIGINT GENERATED ALWAYS AS IDENTITY`, primary key | Joins, foreign keys, `#[model]` keys | `models/` and migrations only |
+| `uuid` | `UUID NOT NULL DEFAULT uuidv7()`, unique per Tenant | Routes, APIs, Domain entities, Reverb channels, object storage paths | Everything outside the model layer |
 
-A check constraint, `CHECK (uuid_extract_version(uuid) = 7)`, rejects any non-v7 value at insert time. Laravel's `HasUuids` trait with `uniqueIds() => ['uuid']` fills `uuid` before insert, so a Domain entity is constructed with its identity and never has an identity-less state. The database default covers raw SQL, triggers, and bulk seeders.
+A check constraint, `CHECK (uuid_extract_version(uuid) = 7)`, rejects any non-v7 value at insert time. `GENERATED ALWAYS` is kept over `bigserial`, so no statement can supply an `id` of its own. A Domain entity constructs its own `Uuid7` before insert, and the model's `uuid` field is filled from it. The database default covers raw SQL, triggers, and bulk seeders.
 
-Foreign keys between owned tables are composite: `(tenant_id, parent_id)`. A child row cannot reference a parent in another Tenant, because no such pair exists.
+Laravel Rust's schema builder emits `bigserial` for `table.id()`. Every table-creation migration therefore writes the keys and the check constraint as raw SQL through a `tenant_table!` macro. The macro is the only place that spells a key.
+
+Foreign keys between owned tables are composite: `(tenant_id, parent_id)`. A child row cannot reference a parent in another Tenant, because no such pair exists. `#[model]` relations are single-column in `0.1.4`. Composite keys are declared in DDL, joined explicitly through `db::table`, and no relation is ever read across Tenants.
 
 A table classification decides which tables carry `tenant_id`:
 
@@ -365,40 +469,58 @@ A table classification decides which tables carry `tenant_id`:
 | Tenant-owned | Yes, `NOT NULL` | Tenant + Entitlement policy | `tenants`, `tenant_memberships`, `subscriptions`, every `chinook.*` and `bfi.*` table |
 | Shared reference | No | Readable by `role_tenant`, writable by `role_platform` | `genres`, `media_types`, `countries`, `currencies` |
 
-### 9.4. 🏛 Tenancy
+### 10.4. 🏛 Tenancy
 
-Tenancy is path-based. A `TenantResolver` with one method turns a request into a `TenantId`. Its v1 implementation reads `{tenant}` from the route and looks up the Tenant by `uuid`. Applications never read the route parameter. They receive a `TenantId` from the lease.
+Tenancy is path-based. A `TenantResolver` with one method turns a request into a `TenantId`. Its v1 implementation reads `{tenant}` from the route parameters and looks up the Tenant by `uuid` on the `pgsql_auth` connection. Applications never read a route parameter for this. They receive a `TenantId` from the lease.
 
-Filament's built-in tenant model handles the initial page load. Livewire updates do not carry `{tenant}`, so the same resolution runs again through `Livewire::addPersistentMiddleware`, before model hydration. The resolved `TenantId` must match the Tenant recorded in the component's signed snapshot. A mismatch is a `409`.
+Every Inertia request, including partial reloads and form submits, goes to a route that carries `{tenant}`. There is no shared update endpoint. The resolver runs in middleware and stores the `TenantId` in `laravel::context`, which is task-local and propagates into queued jobs. The signed epoch token names the same Tenant. A mismatch between the route and the token is a `409`.
 
-### 9.5. 🏛 Leases: the unit of work
+### 10.5. 🏛 Leases: the unit of work
 
-All database access inside the Platform and the Applications goes through a lease. Application code never calls `DB::transaction()` or `SET`.
+All database access inside the Platform and the Applications goes through a lease. Application code never opens a transaction and never sets a setting.
 
-A lease opens a transaction, sets the transaction-local settings, runs the caller's closure, and commits.
+A lease opens a transaction on a named connection, sets the transaction-local settings, runs the caller's closure, and commits. The closure receives the lease by value. Its type states what the closure may do.
 
-| Lease | Transaction | Settings it sets | Used for |
+| Lease | First statements | Settings it sets | Used for |
 | --- | --- | --- | --- |
-| `ReadLease<TApp>` | `BEGIN TRANSACTION READ ONLY` | `app.tenant_id`, `app.application_id`, `app.actor_id` | Filament tables, infolists, widgets, exports |
-| `WriteLease<TApp>` | `BEGIN TRANSACTION` | The same, plus `app.lease_id` | Filament actions, Application command handlers |
-| `TenantScopeLease` | `BEGIN TRANSACTION` | `app.tenant_id`, `app.actor_id` | Tenant Admin Portal, where no single Application applies |
-| `PlatformLease` | None on the tenant connection | Nothing | Platform Portal, runs on the platform connection |
+| `ReadLease<TApp>` | `BEGIN`, `SET TRANSACTION READ ONLY`, `SELECT platform.enter_tenant_scope(...)` | `app.tenant_id`, `app.application_id`, `app.actor_id` | Tables, detail pages, widgets, exports |
+| `WriteLease<TApp>` | `BEGIN`, `SELECT platform.enter_tenant_scope(...)` | The same, plus `app.lease_id` | Form submits, Application command handlers |
+| `TenantScopeLease` | `BEGIN`, `SELECT platform.enter_tenant_scope(...)` | `app.tenant_id`, `app.actor_id` | Tenant Admin Portal, where no single Application applies |
+| `PlatformScope` | None on the tenant connection | Nothing | Platform Portal, which runs on the platform connection |
 
-Every tenant-scoped policy reads `current_setting('app.tenant_id', true)`. An empty string raises an error inside a `STABLE` function rather than casting to a zero UUID or returning no rows. This is what makes CUJ 6 true.
+```rust
+// Shape of a lease, in crates/platform/src/tenancy/lease.rs
+let albums = LeaseRunner::read(&scope, async |lease: ReadLease<Chinook>| {
+    Album::query().filter(Album::tenant_id.eq(lease.tenant_id())).get().await
+}).await?;
+```
 
-### 9.6. 🏛 Database roles
+`enter_tenant_scope` is `SECURITY DEFINER`, with `search_path` pinned. It writes each setting with `set_config(..., true)`, so the setting cannot outlive the transaction. Every tenant-scoped policy reads `current_setting('app.tenant_id', true)`. An empty string raises an error inside a `STABLE` function. It does not cast to a zero UUID or return no rows. This is what makes CUJ 6 true.
 
-| Role | Owns | Grants | Backs |
-| --- | --- | --- | --- |
-| `role_migrator` | All schemas and tables | DDL only | `php artisan migrate` |
-| `role_platform` | Nothing | DML on `platform.*`, DDL on `public.*` framework tables as Laravel requires | Platform Portal (`pgsql_platform` connection) |
-| `role_tenant` | Nothing | DML on `platform.*` tenant tables and all Application tables, filtered by policy | Tenant Admin Portal and Application Portal (`pgsql_tenant` connection) |
-| `role_impersonator` | Nothing | `SELECT` on Application tables only | Operator support sessions (`pgsql_impersonator` connection) |
-| `role_auth_bootstrap` | Nothing | `SELECT` on `identities`, `tenant_memberships`, `platform_operators`, `tenants` (key columns only) | Login and Tenant lookup before a lease exists |
+**Transactions are task-local, and the design depends on it.** A `#[model]` query takes no transaction handle. It joins the transaction of the task that runs it. So a lease is the task's scope, and a query outside a lease has no scope. Two consequences follow. `task::spawn` inside a lease fails, because the spawned task has no transaction. External I/O inside a lease holds its connection for the duration.
 
-All four runtime roles are `NOBYPASSRLS`. Every table owned by `role_migrator` has `FORCE ROW LEVEL SECURITY`, so even the owner is subject to policy when connecting as a different role. `role_platform` and `role_tenant` are separate roles so that the Platform-versus-Tenant boundary is a missing grant rather than a setting.
+**Capability follows the lease type.** A port that writes outside the database takes `&WriteLease<TApp>` and cannot be called with a `ReadLease`. `AssetStore::store` is the first such port. A read-only page cannot upload.
 
-### 9.7. 🏛 Row-Level Security
+**Hygiene.** The lease runner measures each lease and logs a warning above 50 ms. Each runtime role carries `idle_in_transaction_session_timeout`, `lock_timeout`, and `statement_timeout` from `00_roles.sql`. A wedged lease therefore ends inside PostgreSQL. Whether a lease cancelled between statements returns a clean connection is not assumed. The spike cancels leases on purpose, and the post-test canary checks every pooled connection.
+
+### 10.6. 🏛 Database roles and connections
+
+| Role | Owns | Grants | Backs | Connection | Binary |
+| --- | --- | --- | --- | --- | --- |
+| `role_migrator` | All schemas and tables | DDL only | `laravel migrate` | `pgsql_migrator` | tenant, the only binary that migrates |
+| `role_platform` | Nothing | DML on `platform.*` operator tables and on `public.platform_*` framework tables | Platform Portal | `pgsql_platform` | platform |
+| `role_tenant` | Nothing | DML on `platform.*` tenant tables, on all Application tables filtered by policy, and on `public.tenant_*` framework tables | Tenant Admin Portal and Application Portal | `pgsql_tenant` | tenant |
+| `role_impersonator` | Nothing | `SELECT` on Application tables only | Operator support sessions | `pgsql_impersonator` | tenant |
+| `role_auth_bootstrap` | Nothing | `SELECT` on `identities`, `tenant_memberships`, `platform_operators`, `tenants` (key columns only) | Login and Tenant lookup before a lease exists | `pgsql_auth` | both |
+| The binary's runtime role | Nothing | DML on `public.cache` and `public.cache_locks` | Read cache and locks | `pgsql_cache` | both |
+
+All four runtime roles are `NOBYPASSRLS`. Every table owned by `role_migrator` has `FORCE ROW LEVEL SECURITY`, so even the owner is subject to policy. `role_platform` and `role_tenant` are separate roles so that the Platform-versus-Tenant boundary is a missing grant rather than a setting.
+
+**Two binaries share one database.** Each binary owns its framework tables and names them with a prefix, so they do not collide in `public`: `platform_sessions`, `platform_jobs`, `platform_failed_jobs`, and `tenant_sessions`, `tenant_jobs`, `tenant_failed_jobs`. The session, queue, and failed-job table names are configuration. Workflow tables exist in the tenant binary only.
+
+**One migrator.** The tenant binary links every crate, so it is the only binary that sees every migration. `laravel migrate` runs there as `role_migrator`. The migrator connection sets `search_path` to `public, platform, chinook, bfi`, because the framework's `drop_all()` reaches only the schemas on that path. An Application's schema is added to the list in the same registry line that registers it.
+
+### 10.7. 🏛 Row-Level Security
 
 Each Application table carries one policy template, instantiated for that Application. The policy has three clauses, OR-ed.
 
@@ -408,69 +530,122 @@ Each Application table carries one policy template, instantiated for that Applic
 | Impersonation | `app.impersonation_grant_id` names an unexpired grant covering this Tenant and Application | `platform.impersonation_allows(grant, tenant, application)` |
 | Platform | Never, for Application tables | The absence of a grant |
 
-`platform.entitlement_is_open` is `STABLE` and `SECURITY DEFINER`, with `search_path` pinned to `pg_catalog, platform`. It reads `platform.entitlements` directly. Being `STABLE` and independent of the row, the planner evaluates it once per statement as an InitPlan. Wayfinder ticket S-339 measures this with `EXPLAIN (ANALYZE, BUFFERS)`. If it evaluates per row, the function body is replaced with a read from a trigger-maintained projection and every policy stays unchanged.
+`platform.entitlement_is_open` is `STABLE` and `SECURITY DEFINER`, with `search_path` pinned to `pg_catalog, platform`. It reads `platform.entitlements` directly. Being `STABLE` and independent of the row, the planner evaluates it once per statement as an InitPlan. The spike measures this with `EXPLAIN (ANALYZE, BUFFERS)`. If it evaluates per row, the function body is replaced with a read from a trigger-maintained projection and every policy stays unchanged.
 
-Entitlement validity is a range, not a flag. `platform.entitlements` holds `validity tstzrange NOT NULL`, open-ended for an active Entitlement, with an exclusion constraint on `(tenant_id, application_id, validity) WHERE validity @> now()` so two open Entitlements cannot overlap.
+Entitlement validity is a range, not a flag. `platform.entitlements` holds `validity tstzrange NOT NULL`, open-ended for an active Entitlement. An exclusion constraint on `(tenant_id, application_id, validity) WHERE validity @> now()` prevents two open Entitlements for one pair. `tstzrange` and the constraint are raw SQL, and the range is read through SQLx's `PgRange`.
 
-### 9.8. 🏛 Monotonic epochs
+### 10.8. 🏛 Schema guard at migration time
+
+The isolation tests read the catalog after migrations run. That is too late to stop a table without a policy from being committed. The guard runs inside the migration instead.
+
+* **`platform.assert_application_isolated(schema text, reference_tables text[])`** is `SECURITY DEFINER`. For each table in the schema it checks five things. `relrowsecurity` and `relforcerowsecurity` are both true. At least one policy exists. Every tenant-owned table has `tenant_id BIGINT NOT NULL`. No column is nullable. `role_tenant` holds the expected grants. On failure it raises one error that lists every unmet condition by table, for example `chinook.invoices: nullable columns [notes]; missing FORCE ROW LEVEL SECURITY`.
+* **`tenant_table!`** is the macro that writes a compliant table. It emits the keys, `tenant_id`, the composite foreign keys, `ENABLE` and `FORCE ROW LEVEL SECURITY`, the policy, and the grants. Raw SQL is the exception and the guard is what catches it.
+* **Every migration that creates or changes a table in an Application schema ends with a call to the guard.** If the framework runs a migration inside one transaction, the failed check rolls the migration back. Whether it does is one of the spike's questions.
+* **`rls:verify`** runs the same function for every Application schema. It runs at boot before the listener binds, and on demand.
+
+A `ddl_command_end` event trigger would be stronger, because it could not be forgotten. It needs a superuser at bootstrap and a deferred check. It is recorded under Alternative X and deferred until the spike answers the transaction question.
+
+### 10.9. 🏛 Monotonic epochs
 
 Two counters change when access changes.
 
 | Counter | Lives in | Increments when | Consumed by |
 | --- | --- | --- | --- |
-| `tenant_epoch` | `platform.tenant_epochs`, one row per Tenant | Any Subscription or Entitlement change for that Tenant | Livewire snapshot signature, cache key prefix, Reverb channel name |
+| `tenant_epoch` | `platform.tenant_epochs`, one row per Tenant | Any Subscription or Entitlement change for that Tenant | The signed epoch token, cache key prefix, the epoch event |
 | `principal_epoch` | `platform.tenant_memberships.principal_epoch` | That Member's roles or membership change | The same, for that Member only |
 
 Splitting the two keeps a single Member's role change from invalidating every other Member's open tabs and the Tenant's whole cache.
 
 A trigger increments the counter in the same transaction as the change that caused it and issues `NOTIFY`. A change that rolls back does not increment.
 
-### 9.9. 🏛 Livewire binding
+### 10.10. 🏛 Epoch binding
 
-Every Filament component snapshot carries a signed token: `(tenant_uuid, panel_id, actor_uuid, tenant_epoch, principal_epoch)`, HMAC-signed with the application key. A persistent middleware verifies the signature and compares the epochs to the live values before the component hydrates.
+There is no component snapshot to sign. The client carries the signature instead.
+
+**The token.** Every Inertia request after the first carries `X-SaaSamples-Epoch`. It holds `(tenant_uuid, panel, actor_uuid, tenant_epoch, principal_epoch)`, HMAC-signed with the tenant binary's `APP_KEY`. A persistent middleware verifies the signature and compares the epochs to the live values before any handler runs.
+
+**The first visit.** A full page load has no token. It receives one in the always-shared prop `epoch` and in the response header, before any Inertia request is sent.
 
 | Drift | Meaning | Response |
 | --- | --- | --- |
 | None | Access unchanged | Proceed |
-| Actor or Tenant differs from the authenticated session | Cross-tenant or cross-user replay | `409`, component stays mounted, modal with Reconnect |
-| Epochs differ | Access changed since the snapshot was taken | `409`, component stays mounted, modal with Reconnect |
+| Token missing or badly signed | A request that never passed the first visit | `409` |
+| Actor or Tenant differs from the session | Cross-tenant or cross-user replay | `409`, page stays mounted, modal with Reconnect |
+| Epochs differ | Access changed since the token was signed | `409`, page stays mounted, modal with Reconnect |
 
-Reconnect is a Filament action. It gets the live epochs, re-signs the snapshot, and leaves the form state untouched. A subsequent submit that conflicts with a record changed in the meantime fails validation on the conflicting fields.
+**The `409` carries no `X-Inertia-Location` and does not change `X-Inertia-Version`.** Inertia treats either as a reason to reload the page, and a reload destroys the form state. The body is JSON: `{ "reason": "epoch_drift", "tenant_epoch": 5, "principal_epoch": 4 }`. Inertia raises its `httpException` event, which the page cancels and which opens the modal. The `error` hook does not fire. The response carries no `X-Inertia` header either, because with that header the client swaps the page out. The spike of 2026-12-02 showed this in Chrome without a reload.
 
-### 9.10. 🏛 Entitlement in the Domain layer
+**Every successful response states the current epochs.** It sets `X-SaaSamples-Epoch-Current` and refreshes the always-shared prop. The client compares them with its token after each visit. On a difference it opens the modal without waiting for a poll. On agreement it resets its poll timer. The timer is 60 seconds plus a random 0 to 15, so tabs do not poll together. In Phase 1b the timer is the floor under the event triggers.
 
-An Application's command handlers require an `EntitledLease<TApp>` as their first parameter. The type is `final` and its constructor is private. The only code that can mint one is `EntitlementGate::withinLease()`, which opens a `WriteLease`, checks the Entitlement, and passes the lease to the closure. A handler for Chinook typed against `EntitledLease<ChinookApplication>` cannot be called with a BFI lease. A custom PHPStan rule rejects `new EntitledLease` outside the gate.
+**The poll.** `GET /app/{tenant}/epoch/status` is exempt from the token check. It returns the live epochs as JSON. It writes nothing. The timer calls it, and so do the three event triggers.
 
-### 9.11. 🏛 Functional kernel
+**The three event triggers (Phase 1b).** The client also calls the poll at once when the socket reconnects, when the tab becomes visible, and when the Pusher connection leaves `connected`. Each is a moment at which a push can have been missed. The result is compared with the token, and a difference opens the modal as a `409` does. Each call resets the timer. R11 records the ruling and why the timer stays. The triggers bind to `pusher.connection.bind('state_change')`. `Echo.connector.onConnectionChange` reports `unavailable` as `failed`, fires twice for `connected`, and never reports `reconnecting`. The spike of 2026-12-02 recorded the names.
 
-`kernel/` is a Composer package with no Laravel dependency. It ships eight monads. The pipe operator (`|>`) composes them.
+**Reconnect.** `POST /app/{tenant}/epoch/reconnect` is exempt from the drift check and requires a live session and an open Entitlement. It returns a fresh token and the Member's current permissions. The client stores the token and closes the modal. Form state is untouched. If the Entitlement is still closed it returns `403` with `{ "reason": "entitlement_revoked" }`, and the modal stays.
 
-| Monad | Used for | Appears in `platform/Contracts` |
+**The push (Phase 1b).** `EntitlementChanged` is `#[derive(Event)]` with `#[event(broadcast(private = "tenant-epoch.{tenant_uuid}"))]`. The channel is named per Tenant, not per epoch, so a tab holding an old epoch still hears the change. Authorisation requires a live membership, checked on subscribe in `routes/channels.rs`. The client upgrades `@inertiajs/react` to `3.11` or later and adds the Echo packages, so the `epoch` prop can be `.live()`. A push that arrives triggers an Inertia request, which carries the token, which the middleware judges.
+
+### 10.11. 🏛 The portal kit
+
+A panel framework would have given the three portals their tables, forms, actions, widgets, and navigation. The kit replaces that, once, in `packages/portal-ui`.
+
+| Part | Holds | Follows |
 | --- | --- | --- |
-| `Option<T>` | A value that may be absent | Yes |
-| `Result<T, E>` | An operation that may fail with a typed error | Yes |
-| `Validation<E, T>` | Collecting several errors before failing | Yes, at Filament and Eloquent boundaries |
-| `NonEmptyList<T>` | A list that must have at least one element | Yes |
-| `Reader<R, T>` | Reading an environment without passing it as an argument | No, opt-in in Domain pipelines |
-| `IO<T>` | Deferring a side effect until it is run | No, opt-in |
-| `State<S, T>` | A computation that threads state through | No, opt-in |
-| `Writer<W, T>` | Accumulating an output alongside a value | No, opt-in |
+| `DataTable`, `SortHeader` | A semantic `<table>` with a `<caption>`, a sort `<button>` in each sortable `th`, `aria-sort` on the sorted column only, and a scroll region with an accessible name for narrow screens | `sortable-table`, `responsive-table` |
+| `Form`, `FormField`, `ErrorAnnouncer` | `aria-invalid` kept in step with `:user-invalid`. The error is listed in `aria-describedby` only while shown. One polite live region per page. Focus moves to the first invalid field after a failed submit | `accessible-error-announcement`, `forms` |
+| `Dialog`, `RevocationDialog` | A native `<dialog>` opened with `showModal()`. No `role="dialog"`, no hand-written focus trap | `dialog` |
+| `PortalLayout`, `PanelSwitcher`, `Notifier` | The navigation shell of a portal, the links to the other portals, the status messages | `accessibility` |
 
-Contracts and Filament adapters use the first four only. Wayfinder ticket S-338 tests whether all eight hold PHPStan `level: max` inference across `|>`. A monad that fails is reshaped, not removed.
+**The revocation modal cannot be dismissed by accident.** It is the one dialog with `closedby="none"`. Its `cancel` handler prevents the default, and its `close` handler reopens it while the Entitlement is still closed. The handlers are the guarantee and the attribute is the enhancement. Safari ignores `closedby`. Chrome 158 survives two prevented `cancel` events and closes the dialog on the third, as the spike of 2026-12-02 showed. The `close` handler is what holds there. Safari kept the dialog open through nine prevented `cancel` events, so it holds there on `cancel` alone. Safari was seen to fire `close` twice for one `close()` after two prevented cancels, so the handler checks that the dialog is shut before it reopens.
 
-### 9.12. 🏛 Null boundary
+**Server-side sorting is an allow-list.** A column descriptor names the one `sort` key it accepts. The request's `sort` value is decoded into a closed enum. A value outside the enum is a validation error. Nothing from the request reaches `ORDER BY` as text.
 
-The rule that no type may be nullable applies to `Domain/` and `Application/` in every package. It does not apply to `Infrastructure/Eloquent/`, `Filament/`, or `vendor/`.
+**Tokens.** `tokens/platform.css`, `tokens/tenant-admin.css`, and `tokens/application.css` come from Hallmark's scaffold. A page consumes a token and never a literal colour or font. The Hallmark Floor binds every page, and `sloplint --render` runs on each portal in the verification plan. Browser support follows the guides: Baseline Widely available features are used without a fallback, and `closedby` and invoker commands get the feature-detected fallbacks the guides give.
+
+**Application pages live in the Application crate.** Each Application crate ships `resources/js/pages/<Name>/`. The tenant binary's `createInertiaApp` resolver globs every crate's pages folder. Adding an Application adds its pages without a file in `apps/tenant/resources`. Two conditions come from the spike of 2026-12-02. One hoisted `node_modules` sits above the apps and the crates, or the build fails on `react/jsx-runtime`. Each root view loads `resources/js/app.tsx` alone, and the resolver brings in the pages.
+
+### 10.12. 🏛 Entitlement in the Domain layer
+
+An Application's command handlers require an `EntitledLease<TApp>` as their first parameter. The type is `pub` and its constructor is `pub(crate)`. The only code that can build one is `EntitlementGate::within_lease`, in the same crate. A handler for Chinook typed against `EntitledLease<Chinook>` cannot be called with a BFI lease, because `Chinook` and `Bfi` are different `ApplicationMarker` types. The compiler enforces what a static-analysis rule enforced in the PHP design, and no custom rule is needed.
+
+```rust
+// Shape of a handler, in crates/app-chinook/src/catalogue/create_album.rs
+pub async fn create_album(
+    lease: EntitledLease<Chinook>,
+    command: CreateAlbum,
+) -> Result<AlbumUuid, CatalogueError> { ... }
+```
+
+Two checks keep the seal honest. A `compile_fail` doctest asserts that `EntitledLease::new` is unreachable from outside `platform`, and that `EntitledLease<Bfi>` fails where `EntitledLease<Chinook>` is required. Each Application crate carries a `clippy.toml` with `disallowed-methods` for `laravel::db::transaction`, `laravel::db::connection`, and `laravel::db::table`. The reason string reads "Open a lease through `platform::tenancy`. See CUJ 6."
+
+### 10.13. 🏛 The kernel crate
+
+`crates/kernel` depends on no framework crate and on nothing else in the workspace. It ships what Rust lacks and nothing that Rust already has.
+
+| Type | Used for | Appears in `platform-contracts` |
+| --- | --- | --- |
+| `Option<T>` (Rust's own) | A value that may be absent | Yes, by the language |
+| `Result<T, E>` (Rust's own) | An operation that may fail with a typed error | Yes, by the language |
+| `Validation<E, T>` | Collecting several errors before failing. `zip` accumulates instead of stopping at the first | Yes, at the row and form boundaries |
+| `NonEmptyVec<T>` | A list that must have at least one element. Constructible only through `NonEmptyVec::try_from` or `of(head, tail)` | Yes |
+| `Uuid7`, `TenantId`, `ApplicationId`, `ActorId`, `LeaseId` | Typed identifiers over a checked v7 UUID. Distinct types, so one cannot be passed where another is expected | Yes |
+| `EntitledLease<TApp>` | The lease that proves an Entitlement. It lives in `platform` beside its gate | Through `platform::tenancy` |
+
+A monad law test in the PHP design checked eight hand-written types against identity and associativity. Rust's `Option` and `Result` need no such test. `Validation` has one, because it is ours.
+
+### 10.14. 🏛 Null boundary
+
+The rule is now on the database. No column in any schema is nullable. In Rust, absence is `Option<T>`, which is a value of a type and not a missing reference. The deliberate boundary is where a row or a request becomes a Domain entity.
 
 | At the boundary | Direction | Mechanism |
 | --- | --- | --- |
-| Eloquent row to Domain | Outward | A `Validation` decoder per entity. A `NULL` column becomes a field absence, which the entity type does not have, because absent facts live in their own tables. |
-| Filament form to Domain | Inward | A `Validation` decoder per form. Empty inputs become field absences or typed errors, never `null` in a command. |
-| Domain result to Filament | Outward | `Result` is unwrapped in the Filament Page or Action. `Err` maps to a notification, a form error, or an error page. Monads never sit on a Livewire property, because Livewire cannot serialise them. |
+| Model row to Domain | Outward | A `Validation` decoder per entity. A column that would have been `NULL` is not there. It is a row in a fact table, read in the same lease and zipped in |
+| Typed request to Domain | Inward | `#[laravel::input]` with `#[validate(...)]` runs first. The handler then decodes the typed input into a command through `Validation`. An empty input is a typed error, never a blank value in a command |
+| Domain result to Inertia | Outward | `Result` is unwrapped in the handler. `Err` maps to a redirect back with an error bag, a notification, or an error page |
 
 Absent facts are modelled as rows in separate tables, not as nullable columns.
 
-| Source column | Source NULLs | Becomes |
+| Source column | Source blanks | Becomes |
 | --- | --- | --- |
 | `track.composer` | 977 of 3,503 | `chinook.track_composers` (2,526 rows) |
 | `employee.reports_to` | 1 of 8 | `chinook.employee_reporting_lines` (7 rows) |
@@ -482,13 +657,13 @@ Absent facts are modelled as rows in separate tables, not as nullable columns.
 | BFI film runtime | Unknown for lost films | `bfi.film_runtimes` |
 | Subscription end | Open while active | `validity tstzrange`, upper bound infinity |
 
-A column that is nullable in the Chinook source but has zero NULLs in the data (`track.album_id`, `track.genre_id`, `track.bytes`, and others) becomes `NOT NULL` directly.
+A column that is nullable in the Chinook source but has no blank in the data (`track.album_id`, `track.genre_id`, `track.bytes`, and others) becomes `NOT NULL` directly.
 
-### 9.13. 🏛 Identity, authentication, and RBAC
+### 10.15. 🏛 Identity, authentication, and RBAC
 
 | Table | Holds | Separate because |
 | --- | --- | --- |
-| `platform.platform_operators` | Platform Operator credentials | Own guard, own session cookie. A Tenant cannot authenticate against it. |
+| `platform.platform_operators` | Platform Operator credentials | Own binary, own guard, own session table. A Tenant cannot authenticate against it |
 | `platform.identities` | Human credentials | One person, many Tenants |
 | `platform.tenant_memberships` | Identity to Tenant, plus `principal_epoch` | Membership is per Tenant |
 | `platform.roles`, `platform.permissions` | Definitions | Shared vocabulary |
@@ -498,86 +673,136 @@ A column that is nullable in the Chinook source but has zero NULLs in the data (
 
 Three assignment tables, not one with a nullable scope column. A "thymic" validator runs when a grant is created. It rejects any assignment whose scope exceeds the grantor's. A Tenant Administrator cannot create a `platform`-scoped assignment. A Tenant-scoped role cannot carry a `platform` permission. This is what makes CUJ 10 true.
 
-RBAC has one evaluator: Laravel Policies, fed by the assignment tables. RLS does not evaluate permissions. It answers two questions only, "is this the right Tenant" and "is the Application enabled", so the two mechanisms cannot disagree about a permission.
+RBAC has one evaluator: Laravel Rust `#[policy]` impl blocks, fed by the assignment tables. RLS does not evaluate permissions. It answers two questions only, "is this the right Tenant" and "is the Application enabled", so the two mechanisms cannot disagree about a permission. `PermissionResolver` reads the assignment tables live on every call and caches nothing. Laravel Rust has no Gate API. An ability with no model is a policy method that takes the user alone, such as `PlatformPolicy::view_tenants`.
 
-### 9.14. 🏛 Cache
+### 10.16. 🏛 Two binaries and their guards
+
+| | `apps/platform` | `apps/tenant` |
+| --- | --- | --- |
+| Herd site | `platform.saasamples.test` (proposed) | `saasamples.test` (proposed) |
+| Serves | `/platform` | `/tenant/{tenant}`, `/app/{tenant}`, `/support/{grant}`, `/` |
+| Session guard | `PlatformOperator` provider, table `public.platform_sessions` | `Identity` provider, table `public.tenant_sessions` |
+| `APP_KEY` | Its own. Signs its cookies, its CSRF tokens, and its impersonation handoff | Its own. Signs its cookies, its CSRF tokens, and `X-SaaSamples-Epoch` |
+| Runtime roles | `role_platform` | `role_tenant`, `role_impersonator` |
+| Login | `/login` on the platform site | `/` login hub, which lists the Member's Tenants |
+| Application crates | None | All of them |
+
+The site names are set in Stage 1. Because the two sites are different hosts, the browser never sends one site's cookie to the other. Because the two `APP_KEY` values differ, a cookie copied across fails decryption. CUJ 10 rests on the origin and the key, not on a configuration value that one edit could change.
+
+**Impersonation crosses the boundary once.** The platform binary mints the grant, then hands the Operator a URL on the tenant site. Only the tenant binary links the Application crates, so only it can render Application data. The URL carries a token signed with `IMPERSONATION_KEY`, which both binaries read from the environment. It names the grant, the Operator, the Tenant, the Applications, and an expiry no later than the grant's own. The tenant binary verifies the token, then opens a `ReadLease` on `pgsql_impersonator` with `app.impersonation_grant_id` set. The RLS function checks expiry and revocation again in the database, so a stolen token stops there. `/support` routes render the Application's list and detail pages read-only. No write route is registered under it.
+
+### 10.17. 🏛 Cache
 
 | Store | Table | Logged | Connection | Holds |
 | --- | --- | --- | --- | --- |
-| Read cache | `public.cache` | No (`UNLOGGED`, `fillfactor 70`) | `pgsql_cache` | Rebuildable derived reads: parsed BFI spreadsheets, rendered exports, computed aggregates |
+| Read cache | `public.cache` | No. `ALTER TABLE public.cache SET UNLOGGED` runs in a migration | `pgsql_cache` | Rebuildable derived reads: parsed BFI spreadsheets, rendered exports, computed aggregates |
 | Locks | `public.cache_locks` | Yes | `pgsql_cache` | Distributed locks |
-| Sessions, jobs, failed jobs | `public.*` | Yes | `pgsql_platform` or `pgsql_tenant` | Framework state |
 
-The cache connection is separate from the lease connections and runs in autocommit. So a lock taken inside a lease is visible to other workers at once, and it does not roll back with the lease. Cache keys carry both epochs: `t:{tenant_uuid}:te:{tenant_epoch}:pe:{principal_epoch}:{key}`. Changing access changes the key. Old entries are therefore never read, and a sweeper removes them. Entitlement and permission decisions are not cached at all.
+The cache connection is separate from the lease connections. Cache value operations join a transaction open on their own connection, and none is. Lock operations already run outside any transaction in `0.1.4`. A lock taken inside a lease is therefore visible to other workers at once, and does not roll back with the lease. Cache keys carry both epochs: `t:{tenant_uuid}:te:{tenant_epoch}:pe:{principal_epoch}:{key}`. Changing access changes the key. Old entries are therefore never read, and a sweeper removes them. Entitlement and permission decisions are not cached at all.
 
-### 9.15. 🏛 Herd services
+The cache holds no Tenant column. It is not a Tenant-isolated store. `ScopedCacheKey`, built only from a `TenantId`, both epochs, and a purpose, is the one way to build a key, and nothing that decides access is stored there.
 
-| Service | Local endpoint | Used for | Phase |
-| --- | --- | --- | --- |
-| PostgreSQL 18 | `127.0.0.1:5437` | All data and cache | 1a |
-| Reverb | `127.0.0.1:8383`, `https://reverb.herd.test` | Pushing epoch changes to open tabs | 1b |
-| RustFS | `127.0.0.1:9000`, `https://rustfs.herd.test` | Audio previews, artwork, exports | 1b |
+### 10.18. 🏛 Queues and workflows
 
-In Phase 1a the `AssetStore` port and the `ShouldBroadcastAfterCommit` events exist, backed by the local disk and by the epoch poll alone. Phase 1b swaps in RustFS and Reverb without touching the contract.
+| Piece | Shape | Why |
+| --- | --- | --- |
+| A tenant-scoped job | `#[derive(Queueable)]` and `impl CarriesTenantContext`, which supplies `tenant_uuid`, `application_slug`, `actor_uuid`, and both epochs at enqueue time | The worker may run in another process and after a revocation |
+| `RestoreTenantContext` | `#[laravel::queue::middleware]`. Opens a lease and checks the Entitlement before `next` runs | CUJ 5 |
+| A revoked job | `RestoreTenantContext` writes one `platform.job_outcomes` row with `EntitlementRevoked`, then calls `attempt.delete()` | `attempt.fail()` would write `failed_jobs`, which CUJ 5 forbids |
+| A long export or import | `#[workflow]`. Each `run.step` that touches Tenant tables opens its own lease. A revoked Entitlement ends the run with `workflow::fatal(EntitlementRevoked)` | Steps checkpoint across restarts, and no step runs without a lease |
 
-RustFS presigned URLs are signed for and served from `https://rustfs.herd.test`, with path-style addressing. Buckets are private. Object keys are `tenants/{tenant_uuid}/{application_slug}/{uuidv7}`. URLs are short-lived, and minting one requires an active Entitlement.
+The database queue claims a job with an optimistic compare-and-set on `attempts`, not with `SKIP LOCKED`. One worker therefore cannot run a job twice, and `queue:work --concurrency=N` is safe. A job dispatched inside a transaction is deferred until commit by the framework.
 
-### 9.16. 🏛 Observability
+### 10.19. 🏛 Local services
 
-Every request, Livewire update, and queue job carries a structured context: `correlation_id`, `panel`, `actor_uuid`, `access_scope`, `tenant_uuid`, `application_slug`, `database_role`, and whether a lease was open. A refusal, whether from a Policy, the epoch guard, or the Entitlement gate, writes a refusal record with the same context. RLS filtering itself is silent by design, so the Platform pipeline logs the reason *before* the query runs.
+| Service | Local endpoint | Provided by | Used for | Phase |
+| --- | --- | --- | --- | --- |
+| PostgreSQL 19.0 | `127.0.0.1:5445` | Postgres.app | All data and cache | 1a |
+| Reverb | `127.0.0.1:8383`, reached through Caddy as `wss://reverb.herd.test` on port 443. Measured 2026-12-03, the upgrade answered `101` | Herd | Pushing epoch changes to open tabs | 1b |
+| RustFS | `127.0.0.1:9000`, `https://rustfs.herd.test` | Herd | Audio previews, artwork, exports | 1b |
 
-A diagnostic command, `app:diagnose-access`, takes a Member, a Tenant, and an Application. It prints each layer's verdict in order: membership, Entitlement, roles, permissions, and the RLS policy that would apply.
+Herd's own PostgreSQL on `5437` is not used. In Phase 1a the `AssetStore` port and the `EntitlementChanged` event exist, backed by the local disk and by the epoch poll alone. Phase 1b swaps in RustFS and Reverb without touching either. It also adds the three event triggers of R11. The periodic poll stays as the floor.
 
-### 9.17. 🏛 Phasing
+A browser on an `https://` page opens `wss://` only. On this machine Caddy is the TLS edge for `reverb.herd.test` and proxies to Herd's nginx, which proxies to Reverb on `8383`. The upgrade on `wss://reverb.herd.test` answered `101` on 2026-12-03. That needs the Herd overlay in place, which the README of `~/infra/caddy` requires after every `herd restart`. Without it the name has no route, and the socket fails. So Herd's own Reverb carries the socket, and Q10 holds as it stands. Two things are not measured. The server's publish to `https://reverb.herd.test` has not run from the Rust server. `https://rustfs.herd.test` answered `403` to an unsigned root request, so the name reaches RustFS. The presign flow of Q6 is still unverified.
+
+RustFS presigned URLs are signed for and served from `https://rustfs.herd.test`, with path-style addressing. The `media` disk sets `endpoint`, `path_style`, and `public_url` to that host, and `storage::temporary_url` uses the same client. Buckets are private. Object keys are `tenants/{tenant_uuid}/{application_slug}/{uuidv7}`. URLs are short-lived, and minting one requires an active Entitlement.
+
+### 10.20. 🏛 Observability
+
+Every request and every queue job carries a structured context in `laravel::context` and a `tracing` span: `correlation_id`, `portal`, `actor_uuid`, `access_scope`, `tenant_uuid`, `application_slug`, `database_role`, and whether a lease is open. A refusal, whether from a policy, the epoch middleware, or the entitlement gate, writes a refusal record with the same context. RLS filtering itself is silent by design, so the pipeline logs the reason before the query runs.
+
+A diagnostic command, `access:diagnose`, takes a Member, a Tenant, and an Application. It prints each layer's verdict in order: membership, Entitlement, roles, permissions, and the RLS policy that would apply.
+
+### 10.21. 🏛 Test harness
+
+Laravel Rust's test support covers one connection. This design has five roles, so the harness is ours.
+
+| Piece | What it does |
+| --- | --- |
+| `apps/tenant/src/testing.rs` and `apps/platform/src/testing.rs` | A `test_app()` builder, used through `#[laravel::test(app = test_app)]` |
+| The migrator connection | Goes through the framework's `refresh_database()`. It leases a slot database named `<db>_N`, migrates it, and keeps `search_path` on every schema so `drop_all()` reaches them |
+| The runtime-role connections | Are built by `test_app()` as ordinary connections, with the slot database substituted into each connection string. They do not inherit the framework's pinned test mode, because a pinned connection turns every lease into a savepoint |
+| Row ownership | Tests in one slot database share it and own their rows by Tenant. A test creates its own Tenant and never counts on an empty table |
+| Query log | `db::listen` records every statement. CUJ 2, 3, and 4 assert on it that no forbidden table appears |
+| `apps/tenant/tests/aa_pool_hygiene.rs` | Runs first. It checks out every pooled connection of every role and asserts `current_user`, an empty `app.tenant_id`, and zero rows for a canary row of another Tenant |
+| `scripts/e2e.sh` | Boots both binaries against one database and runs CUJ 1, 2, 4, and 10 across them |
+
+Tests that cross the two binaries are split at the database. The platform side asserts that disabling writes the ledger entry and bumps the epoch. The tenant side asserts that a closed Entitlement and a bumped epoch refuse the next lease. The end-to-end script runs the whole journey.
+
+That `cargo test` runs test files in name order, so that `aa_pool_hygiene` runs first, is one of the spike's questions.
+
+### 10.22. 🏛 Phasing
 
 | Phase | Delivers | Proves |
 | --- | --- | --- |
-| 1a | `kernel/`, `platform/`, leases, RLS, RBAC, cache, Chinook on local disk | CUJ 1 to 3, 5 to 11 |
-| 1b | RustFS and Reverb wired in | CUJ 4 with a real push, audio preview and artwork |
-| 2 | BFI | CUJ 11 with a real third package arriving afterwards |
+| 1a | `kernel`, `platform`, leases, RLS, the schema guard, RBAC, cache, the portal kit, both binaries, Chinook on local disk | CUJ 1 to 3, 5 to 11 |
+| 1b | RustFS, Reverb, `PgListener`, live props | CUJ 4 with a real push, audio preview and artwork |
+| 2 | BFI | CUJ 11 with a real third crate arriving afterwards |
 
-## 10. 🔀 Alternatives Considered
+--------------------------------------------------------------------------------
 
-Each alternative below was evaluated and not chosen. Where the author made the call, the reason is marked as such.
+## 11. 🔀 Alternatives Considered
 
-### 10.1. 🔀 Alternative A: A single `UUIDv7` primary key, no `BIGINT`
+Each alternative below was evaluated and not chosen. Where the author made the call, the reason is marked as such. Alternatives I, N, Q, T, U, V, and W were decided on 2026-12-02, when the platform moved to Laravel Rust.
 
-Every table keyed on `uuid`, with composite `(tenant_id_uuid, uuid)` foreign keys.
+### 11.1. 🔀 Alternative A: A single `UUIDv7` primary key, no `BIGINT`
 
-* **Pros**: One key per table and one fewer unique index. The internal and external identity are the same value, so there is no translation step and no second key to keep consistent.
-* **Cons**: Foreign keys and their indexes double in size, 32 bytes against 16 for a composite pair, across every table. The 6NF fact tables that the null boundary requires multiply the number of foreign keys. Every third-party Composer package that assumes a `BIGINT` `users.id` needs its published migrations rewritten to `uuid` or `uuidMorphs()`. That covers Sanctum's `morphs()`, Filament's `exports` and `imports`, Cashier, and the Spatie packages. If the database generates the key, a Domain entity has no identity until it is persisted. That breaks the null-impossible construction of a parent and its children in memory.
-* **Reason for Rejection**: Rejected by author: Composer packages stay drop-in with `BIGINT` keys, and the fact-table foreign keys stay compact. Domain entities are constructed with their identity. The `UUIDv7` column keeps every property that mattered about the single-key design.
+Every table keyed on `uuid`, with composite `(tenant_uuid, uuid)` foreign keys. Evaluated on 2026-12-01 and again on 2026-12-02.
 
-### 10.2. 🔀 Alternative B: Database-generated identity only, PHP-side identity only
+* **Pros**: One key per table and one fewer unique index. The internal and external identity are the same value, so there is no translation step.
+* **Cons**: Foreign keys and their indexes double in size, 32 bytes against 16 for a composite pair, across every table. The fact tables that the zero-`NULL` schema requires multiply the number of foreign keys. A database-generated key leaves a Domain entity without identity before insert. A key generated in Rust keeps the entity's identity before insert. It leaves raw SQL, triggers, and seeders to generate their own.
+* **Reason for Rejection**: Rejected by author on both dates. The Composer-package argument of 2026-12-01 no longer applies and is not the reason. Dual-Key stays for two reasons, in R6.
 
-Two sub-variants of a single key were each considered on their own. Database-only `DEFAULT uuidv7()` left entities identity-less before insert and needed a custom Eloquent `insertAndSetId()` override on every model. PHP-only generation failed for raw SQL, triggers, and bulk seeders, which then had no key.
-* **Reason for Rejection**: Rejected by author: each half fails on its own. Dual-Key keeps both authorities, with PHP generating for Domain and Eloquent writes and the database default covering everything else.
+### 11.2. 🔀 Alternative B: Database-generated identity only, Rust-side identity only
 
-### 10.3. 🔀 Alternative C: One PostgreSQL schema with table prefixes
+Two sub-variants of a single key were each considered on their own. Database-only `DEFAULT uuidv7()` left entities identity-less before insert. Rust-only generation failed for raw SQL, triggers, and bulk seeders, which then had no key.
+* **Reason for Rejection**: Rejected by author: each half fails on its own. Dual-Key keeps both authorities, with Rust generating for Domain writes and the database default covering everything else.
+
+### 11.3. 🔀 Alternative C: One PostgreSQL schema with table prefixes
 
 All tables in `public`, named `platform_*`, `chinook_*`, `bfi_*`.
 
-* **Pros**: No schema-qualified `$table` on Eloquent models. No `search_path` configuration. Laravel's defaults work unchanged.
+* **Pros**: No schema-qualified table name on any model. Nothing to configure.
 * **Cons**: At twenty Applications `public` holds roughly six hundred tables in one flat namespace. A migration cannot be granted `CREATE` on one Application's tables alone. Nothing stops `chinook_tracks` gaining a `bfi_film_id` column. Uninstalling an Application means dropping tables one by one.
-* **Reason for Rejection**: One schema per context makes uninstall a `DROP SCHEMA`, lets the migrator role be scoped per Application, and lets a `pg_constraint` test assert foreign-key direction. The accepted cost is a schema-qualified `$table` on every model.
+* **Reason for Rejection**: One schema per context makes uninstall a `DROP SCHEMA`, lets the migrator role be scoped per Application, and lets a `pg_constraint` test assert foreign-key direction. The accepted cost is a schema-qualified name on every model.
 
-### 10.4. 🔀 Alternative D: One runtime role per panel
+### 11.4. 🔀 Alternative D: One binary, database role, and Herd site per portal
 
-Separate `NOBYPASSRLS` roles and Laravel connections for the Platform Portal, the Tenant Admin Portal, and the Application Portal.
+A binary and a `NOBYPASSRLS` role each for the Platform Portal, the Tenant Admin Portal, and the Application Portal.
 
-* **Pros**: Panel isolation is enforced by grants alone. A Tenant Administrator's connection has no grant on `platform.subscriptions`, so no middleware bug can expose it.
-* **Cons**: Three connection pools, and every queue job must choose the right one. The Tenant Administrator versus Member distinction is a business role. The RBAC tables and Laravel Policies already enforce it, so a third role duplicates that check at the database. It still left the Operator support path unsolved.
-* **Reason for Rejection**: Rejected by author: the boundary worth a database role is Platform against Tenant. Two roles cover it. The finer distinction is carried by policies fed from the RBAC tables.
+* **Pros**: Portal isolation is enforced by grants alone. A Tenant Administrator's connection has no grant on `platform.subscriptions`, so no middleware bug can expose it.
+* **Cons**: Three processes, three connection pools, and every queue job must choose the right one. Tenant Administrator versus Member is a business role. The RBAC tables and the policies already enforce it. It still left the Operator support path unsolved.
+* **Reason for Rejection**: Rejected by author: the boundary worth a process and a database role is Platform against Tenant. Two cover it. The finer distinction is carried by policies fed from the RBAC tables.
 
-### 10.5. 🔀 Alternative E: One runtime role with a per-transaction scope setting
+### 11.5. 🔀 Alternative E: One runtime role with a per-transaction scope setting
 
-A single `role_runtime` for all panels. The lease sets `app.access_scope`, and each policy checks it.
+A single runtime role for both binaries. The lease sets `app.access_scope`, and each policy checks it.
 
 * **Pros**: One connection pool. The least to operate.
-* **Cons**: Panel separation is a setting on a shared connection. Any code able to set `app.tenant_id` is able to set `app.access_scope = 'platform'`. Protecting the `platform` value then depends on a `SECURITY DEFINER` function being the only way to set it. That is a weaker guarantee than a grant that does not exist.
+* **Cons**: Portal separation is a setting on a shared connection. Any code able to set `app.tenant_id` is able to set `app.access_scope = 'platform'`. Protecting the `platform` value then depends on a `SECURITY DEFINER` function being the only way to set it. That is a weaker guarantee than a grant that does not exist.
 * **Reason for Rejection**: The escalation risk. A missing grant cannot be set by mistake.
 
-### 10.6. 🔀 Alternative F: Permanent read grants for Operators, gated by an audited setting
+### 11.6. 🔀 Alternative F: Permanent read grants for Operators, gated by an audited setting
 
 `role_platform` granted `SELECT` on all Application tables, with a policy that admits rows when `app.impersonating_tenant` is set through an audited function.
 
@@ -585,7 +810,7 @@ A single `role_runtime` for all panels. The lease sets `app.access_scope`, and e
 * **Cons**: The grant exists permanently. The only thing between an Operator and every Tenant's data is a session setting. A bug in the function, or any code path that sets the setting directly, exposes all of it. Widening the grant to writes is a one-line change that is easy to make by accident.
 * **Reason for Rejection**: Rejected by author: cross-tenant reads are the highest-risk operation in the system and the one place where extra machinery earns its cost. Read-only and time-bounded should be properties the database enforces.
 
-### 10.7. 🔀 Alternative G: No live Operator access, Tenant-approved exports
+### 11.7. 🔀 Alternative G: No live Operator access, Tenant-approved exports
 
 Operators hold no grant on Application tables. A support request asks the Tenant to approve an export, which runs under the Tenant's role.
 
@@ -593,39 +818,39 @@ Operators hold no grant on Application tables. A support request asks the Tenant
 * **Cons**: Every investigation is a round trip to the Tenant. Unusable for an urgent support case.
 * **Reason for Rejection**: Rejected by author: too slow to be a real support workflow. The impersonation role gives live access with database-enforced bounds.
 
-### 10.8. 🔀 Alternative H: Entitlement read from a per-lease setting
+### 11.8. 🔀 Alternative H: Entitlement read from a per-lease setting
 
 The lease sets `app.enabled_applications` as a bitmap when it opens. The policy checks a bit.
 
 * **Pros**: The cheapest possible policy, one integer comparison per row and no subquery.
 * **Cons**: The setting is a snapshot. A revocation committed after the lease opened is invisible to that transaction, for as long as the lease lasts. It also needs a stable registry-assigned integer per Application, which is a new coupling between the Platform and every Application.
-* **Reason for Rejection**: Revocation has to be visible on the next statement to be trustworthy. The cost question is answered by measurement in S-339 rather than assumed.
+* **Reason for Rejection**: Revocation has to be visible on the next statement to be trustworthy. The cost question is answered by measurement in the spike rather than assumed.
 
-### 10.9. 🔀 Alternative I: `spatie/laravel-permission` with Filament Shield
+### 11.9. 🔀 Alternative I: One binary with a `RequestGuard` for Platform Operators
 
-The standard Laravel permissions package, wrapped for Filament.
+Laravel Rust allows one session guard per binary and points at `RequestGuard` for further user types. The tenant portals would use the built-in guard. `/platform` would use a custom guard with its own cookie, its own session table, and hand-written login and logout handlers.
 
-* **Pros**: Widely used, well documented, ships Filament integration, and would eliminate a large amount of custom work.
-* **Cons**: It models team scope as a nullable `team_id` column, which is the exact shape the null boundary forbids. It caches all permissions for a user under one key, with no per-Application dimension. So a Member's Chinook roles and BFI roles share a cache entry.
-* **Reason for Rejection**: The nullable scope column and the single cache key both conflict with decisions already made. Three `NOT NULL` assignment tables with epoch-keyed invalidation fit the model without adaptation.
+* **Pros**: One binary, one Herd site, one `/` login hub. No cross-binary handoff for impersonation.
+* **Cons**: The Operator realm's session handling is custom code on the most security-sensitive boundary. The built-in `login`, `logout`, and `update_password` calls do not work for a `RequestGuard` type. The separate cookie that CUJ 10 relies on would be a configuration value, not an origin.
+* **Reason for Rejection**: Rejected by author on 2026-12-02, in R5. A process boundary and an origin are harder to misconfigure than a cookie path.
 
-### 10.10. 🔀 Alternative J: Session-level `SET`, or one transaction per request
+### 11.10. 🔀 Alternative J: Session-level `SET`, or one transaction per request
 
 Either `SET app.tenant_id` for the database session, or a single write transaction wrapping each HTTP request.
 
 * **Pros**: The simplest possible lease. No per-operation decision about scope.
-* **Cons**: A session setting outlives the request and leaks across requests on a pooled or long-lived connection. A request-wide write transaction holds locks while PHP renders and turns any caught SQL error into an aborted transaction (`25P02`) unless every statement uses a savepoint.
+* **Cons**: A session setting outlives the request and leaks across requests on a pooled connection. A request-wide write transaction holds locks while the response renders. It also turns any caught SQL error into an aborted transaction (`25P02`) unless every statement uses a savepoint.
 * **Reason for Rejection**: Both failure modes are silent or confusing. Transaction-local settings inside short leases fail loudly and hold nothing.
 
-### 10.11. 🔀 Alternative K: Redirect immediately on revocation
+### 11.11. 🔀 Alternative K: Redirect immediately on revocation
 
 On an epoch mismatch, send the client to the Application-disabled page. No draft handling.
 
 * **Pros**: The least code. Nothing to preserve, nothing to reconnect.
-* **Cons**: Any unsaved form state is lost. On a Reverb push it is also unreliable, because a backgrounded tab or a dropped socket misses the event.
+* **Cons**: Any unsaved form state is lost. On a push it is also unreliable, because a backgrounded tab or a dropped socket misses the event.
 * **Reason for Rejection**: Rejected by author, after selecting it first: unsaved work is discarded. Block-and-preserve with Reconnect keeps the draft and makes it submittable once access returns.
 
-### 10.12. 🔀 Alternative L: A parked-drafts table
+### 11.12. 🔀 Alternative L: A parked-drafts table
 
 On revocation, write a copy of the unsaved form state to a Platform-owned table and offer a download.
 
@@ -633,45 +858,43 @@ On revocation, write a copy of the unsaved form state to a Platform-owned table 
 * **Cons**: It is the only place where Tenant data about an Application outlives the Entitlement, outside that Application's schema. So it needs a new table, and a policy that is exempt from Application Entitlement. It also adds an export route.
 * **Reason for Rejection**: Rejected by author: in-tab preservation with Reconnect covers the common case with no new tables. That case is a billing lapse reversed in the same session. This remains the next step if lost drafts are shown to matter.
 
-### 10.13. 🔀 Alternative M: Locks and sessions in `UNLOGGED` tables, or `Cache::tags()`
+### 11.13. 🔀 Alternative M: Locks and sessions in `UNLOGGED` tables
 
 * **Pros**: `UNLOGGED` tables skip the write-ahead log, so they are faster to write.
-* **Cons**: PostgreSQL truncates every `UNLOGGED` table after an unclean shutdown, which silently releases every held distributed lock mid-flight. Laravel's `DatabaseStore` throws `BadMethodCallException` on `Cache::tags()`, so tag-based invalidation cannot be used at all.
-* **Reason for Rejection**: Lost locks break mutual exclusion for Subscription changes. Epoch-prefixed keys give invalidation without tags.
+* **Cons**: PostgreSQL truncates every `UNLOGGED` table after an unclean shutdown, which silently releases every held distributed lock mid-flight.
+* **Reason for Rejection**: Lost locks break mutual exclusion for Subscription changes. Only the read cache is `UNLOGGED`, and nothing depends on an entry that cannot be rebuilt.
 
-### 10.14. 🔀 Alternative N: External PHP functional libraries
+### 11.14. 🔀 Alternative N: Hand-rolled `Reader`, `IO`, `State`, and `Writer` in Rust
 
-An existing monad library instead of `kernel/`.
+Port the four effect monads from the PHP kernel, so that all eight ship as before.
 
-* **Pros**: Less code to write and maintain.
-* **Cons**: The available libraries are not maintained for PHP 8.5 and do not account for the pipe operator's unary-only signature.
-* **Reason for Rejection**: Rejected during brainstorm: no maintained option fit the toolchain.
+* **Pros**: Parity with the 2026-12-01 goal of a full monad set.
+* **Cons**: Rust has no `null` and a native `Result`. `IO<T>` is a `Future<Output = T>`, `Reader<R, T>` is a closure over `R`, and both fight the `Send` and `'static` bounds that Tokio requires of a spawned future. No call site needs them.
+* **Reason for Rejection**: Rejected by author on 2026-12-02, in R2. `kernel` ships only what Rust lacks.
 
-### 10.15. 🔀 Alternative O: Shipping Chinook and BFI together
+### 11.15. 🔀 Alternative O: Shipping Chinook and BFI together
 
 Both Applications in the first phase.
 
-* **Pros**: Both sample domains available from the start.
+* **Pros**: Both sample domains available in Phase 1.
 * **Cons**: Doubles the schema and UI surface before the Application Contract and the RLS harness are proven. If the Contract is wrong, two Applications are built on the mistake.
 * **Reason for Rejection**: Rejected by author: BFI in Phase 2 is the live proof that a second Application plugs in with no Platform change. That is the point of the project.
 
-### 10.16. 🔀 Alternative P: Two Filament panels instead of three
+### 11.16. 🔀 Alternative P: Two portals instead of three
 
 Merge the Tenant Admin Portal into the Application Portal as a policy-gated navigation group.
 
-* **Pros**: One fewer panel's configuration, middleware, and tenancy wiring. Administrators do not switch portals to manage the Tenant they are working in.
-* **Cons**: The three surfaces serve three different kinds of user with different guards.
-* **Reason for Rejection**: Rejected by author: the three portals were a stated requirement. The cost is reduced by a single `/` login hub and a one-click switcher.
+* **Pros**: One fewer portal's layout, theme, and tenancy wiring. Administrators do not switch portals to manage the Tenant they are working in.
+* **Cons**: The three surfaces serve three different kinds of user. Two of them now live in different binaries with different guards.
+* **Reason for Rejection**: Rejected by author: the three portals were a stated requirement. The cost is reduced by a single `/` login hub on the tenant site and a one-click switcher between its two portals.
 
-### 10.17. 🔀 Alternative Q: Pruning `Reader`, `IO`, `State`, and `Writer`
+### 11.17. 🔀 Alternative Q: Ship the eight monads as the PHP design did
 
-Ship only `Option`, `Result`, `Validation`, and `NonEmptyList`. Four of six review lenses recommended this.
+On 2026-12-01 the author rejected pruning the four effect monads from the PHP kernel, because a hand-written `IO` was doing real work there. On Laravel Rust the question was put again, with Alternative N as the way to keep parity.
 
-* **Pros**: Those four cover the concrete needs at the Filament and Eloquent boundaries. PHP has no higher-kinded types, so each monad is hand-written and the extra four are the ones with the least call-site justification.
-* **Cons**: The project's goal is a full monad set. Dropping four removes that goal rather than meeting it.
-* **Reason for Rejection**: Rejected by author: all eight ship. The cost is contained by keeping the four out of `platform/Contracts`, so an Application author is never required to use them.
+* **Reason for Rejection**: Rejected by author on 2026-12-02, in R2. The ruling reversed with the language. This entry records the reversal so that the 2026-12-01 ruling is not read as current.
 
-### 10.18. 🔀 Alternative R: Caching Entitlement lookups in an `UNLOGGED` table
+### 11.18. 🔀 Alternative R: Caching Entitlement lookups in an `UNLOGGED` table
 
 An `UNLOGGED` table keyed by `(tenant_id, application_id)`, versioned by `tenant_epoch`, consulted by `EntitlementGate` before the ledger.
 
@@ -679,373 +902,418 @@ An `UNLOGGED` table keyed by `(tenant_id, application_id)`, versioned by `tenant
 * **Cons**: A cached entry can outlive the revocation it describes whenever the epoch comparison is skipped or wrong. To be safe the gate must compare the cached epoch against the live `tenant_epochs` row on every call. That comparison is itself a primary-key read, of the same cost as the lookup it replaces. The cache also truncates on an unclean restart, which is harmless only because nothing depends on it.
 * **Reason for Rejection**: Rejected by author at reconciliation: the cache saves nothing once it is repaired, and a broken version is a security defect. Entitlement and permission decisions are read live on every call.
 
-### 10.19. 🔀 Alternative S: Automatic re-signing of drift that only adds access
+### 11.19. 🔀 Alternative S: Automatic re-signing of drift that only adds access
 
-Classify an epoch mismatch by its effect. If the Member's access only grew, re-sign the snapshot silently and let the request through. If access shrank, show the modal.
+Classify an epoch mismatch by its effect. If the Member's access only grew, re-sign the token silently and let the request through. If access shrank, show the modal.
 
 * **Pros**: A Member whose roles were widened is never interrupted.
-* **Cons**: Classifying a drift as additive requires the Member's effective permission set as of the old epoch. The design reads permissions live from the assignment tables and keeps no history, so that set does not exist. Storing it means a table, a write for every affected Member on every role change, and unbounded growth. Classifying by the kind of change instead does not work either, because a `principal_epoch` change can widen or narrow access and the component cannot tell which.
+* **Cons**: Classifying a drift as additive requires the Member's effective permission set as of the old epoch. The design reads permissions live from the assignment tables and keeps no history, so that set does not exist. Storing it means a table, a write for every affected Member on every role change, and unbounded growth. Classifying by the kind of change instead does not work either, because a `principal_epoch` change can widen or narrow access and the middleware cannot tell which.
 * **Reason for Rejection**: Rejected by author at reconciliation: a misclassified revocation is a security defect, and the benefit is sparing the user one click. Every mismatch shows the modal and Reconnect is explicit.
 
-## 11. 📐 Non-Functional Requirements
+### 11.20. 🔀 Alternative T: Inertia's `X-Inertia-Version` for epoch drift
+
+Put the epochs into Inertia's asset version, so that a stale tab receives Inertia's own `409`.
+
+* **Pros**: No custom header, no custom middleware, no React handler.
+* **Cons**: Inertia answers that `409` with a hard reload to `X-Inertia-Location`. The reload destroys the form state that Q5 preserves, which is the whole of block and preserve.
+* **Reason for Rejection**: Rejected by author on 2026-12-02, in R7.
+
+### 11.21. 🔀 Alternative U: Jinja templates with HTMX instead of Inertia and React
+
+Laravel Rust ships MiniJinja views, and templates pair well with HTMX.
+
+* **Pros**: No TypeScript, no Vite, no second build. Server-rendered HTML is the framework's default.
+* **Cons**: The block-and-preserve modal needs client state that survives a failed request, which is script in the page either way. The sample project, the framework's bundled skills, and its documentation all focus on Inertia.
+* **Reason for Rejection**: Rejected by author on 2026-12-02, in R1.
+
+### 11.22. 🔀 Alternative V: One crate with module boundaries
+
+Keep the workspace in one binary crate and separate Applications by module, enforced by a test that reads the source tree.
+
+* **Pros**: No per-crate `ServiceProvider`, `build.rs`, and `discover` calls.
+* **Cons**: A module boundary in Rust is advisory across `pub` items. The isolation is a test and not a compile error, and a test can be skipped.
+* **Reason for Rejection**: Rejected by author on 2026-12-02, in R4. Cargo enforces the rule. The fallback was authorised only if a framework macro blocked multi-crate models, and none does.
+
+### 11.23. 🔀 Alternative W: `SET LOCAL ROLE` on one test connection
+
+Connect every test as the migrator and have the lease runner switch role with `SET LOCAL ROLE role_tenant` inside the transaction.
+
+* **Pros**: One connection per test. The framework's `refresh_database()` works unchanged.
+* **Cons**: The lease runner under test is not the lease runner in production. The code that selects a connection by role, the most security-sensitive line in the crate, is never exercised by a test.
+* **Reason for Rejection**: Tests must run the production lease runner and the production connection selection. Only the database name is substituted.
+
+### 11.24. 🔀 Alternative X: An event trigger for the schema guard
+
+A `ddl_command_end` event trigger, installed by a superuser, that queues every Application table for a deferred check at commit.
+
+* **Pros**: Cannot be forgotten. No migration has to remember the call.
+* **Cons**: It needs a superuser at bootstrap, and a deferred constraint trigger to avoid rejecting the `CREATE TABLE` that precedes its own `ALTER TABLE`. In autocommit it would reject every legitimate migration. Whether the framework runs a migration in one transaction is not known.
+* **Reason for Rejection**: Deferred in this revision. The author has not ruled on it. The end-of-migration guard function covers v1, and the trigger is the next step if a migration is ever merged without the call.
+
+### 11.25. 🔀 Alternative Y: Push only, with no poll
+
+Reverb alone tells a tab that an epoch changed. The status endpoint and its timer are dropped.
+
+* **Pros**: The least client code. No background request is made while a tab is idle.
+* **Cons**: A WebSocket keeps no history. An event published while the socket is down is lost, and reconnect does not replay it. The push chain has three links outside the tab, and any one can be down while the page works. An idle tab would then show a stale page until the user acts.
+* **Reason for Rejection**: Rejected by author on 2026-12-02. The ruling is R11: event triggers plus a periodic poll as the floor.
+
+## 12. 📐 Non-Functional Requirements
 
 | Concern | Requirement | Verified by |
 | --- | --- | --- |
 | Tenant isolation | No query returns another Tenant's rows under any runtime role | The isolation matrix generated from the Application registry, run as `role_tenant` |
-| Fail-closed context | A query without Tenant context raises an error, never an empty result | CUJ 6 as a Pest test under `role_tenant` |
-| Revocation latency | A revoked Entitlement is refused on the Tenant's next request | CUJ 1, with the ledger write and the subsequent request in one test |
-| Static typing | PHPStan `level: max` passes with no `@phpstan-ignore` in `Domain/` or `Application/` | The analyser, plus an arch test that counts ignore lines in those namespaces and requires zero |
-| Test honesty | Tests run as the runtime role, not the table owner | A bootstrap assertion that `current_user` is not `role_migrator` |
+| Fail-closed context | A query without Tenant context raises an error, never an empty result | CUJ 6 as a test under `role_tenant` |
+| Revocation latency | A revoked Entitlement is refused on the Tenant's next request | CUJ 1, run across both binaries by `scripts/e2e.sh` |
+| Type safety | `cargo clippy --all-targets -- -D warnings` passes. The `EntitledLease` seal holds | Clippy in the verification plan, and two `compile_fail` doctests |
+| Schema shape | No column is nullable. Every Application table has forced RLS and a policy | `assert_application_isolated` inside each migration, and a test over `information_schema.columns` and `pg_class` |
+| Crate isolation | No Application crate depends on another. `apps/platform` depends on no Application crate | A test over `cargo metadata` |
+| Test honesty | Tests run as the runtime roles, not the owner | The pool hygiene test asserts `current_user` on every pooled connection |
+| Connection hygiene | No pooled connection carries a Tenant setting between leases | The pool hygiene test, and the spike's deliberate cancellation |
 | Data preservation | Disabling an Application changes no Application row | CUJ 8, row counts and checksums before and after |
 | Audit durability | An Operator's action is recorded even when its transaction rolls back | CUJ 7 |
-| Cache rebuild | No business decision depends on an `UNLOGGED` entry | CUJ 12, plus an arch test that bans cache reads inside `EntitlementGate` and the Policy evaluator |
+| Cache rebuild | No business decision depends on an `UNLOGGED` entry | CUJ 12, plus a test that `EntitlementGate` and `PermissionResolver` hold no cache handle |
+| Portal UI | Every page meets the Hallmark Floor and the guides in the portal kit table | `sloplint --render` on each portal, and `bun run check` |
 
-Rollout has no feature flags, because nothing is deployed. Rollback of a migration is tested: every migration's `down()` runs in CI after `up()`, as `role_migrator`, and the schema is diffed against its pre-migration state.
-
-## 12. 🧱 Detailed Implementation Plan
-
-The plan is ordered by dependency. Each stage's files depend only on earlier stages. Paths are relative to the repository root. Signatures are given in pseudocode form.
-
-### 12.1. 🧱 Stage 1: Skeleton and toolchain
-
-Creates the Laravel application, the five Composer packages, and the static-analysis and test configuration that every later stage is measured against.
-
-| File | Create or modify | What and why |
-| --- | --- | --- |
-| `composer.json` | Create | Root manifest. `php ^8.5`, `laravel/framework ^13.44`, `filament/filament ^5.12`, `livewire/livewire ^4.4.9`, `laravel/reverb ^1.14`, `league/flysystem-aws-s3-v3 ^3.35`. Dev: `phpstan/phpstan ^2.3.5`, `larastan/larastan ^3.15`, `pestphp/pest ^5.3` and its Laravel and Livewire plugins. `phpunit/phpunit` is deliberately absent, because Pest 5 conflicts with versions above 13.4.7 and the skeleton pins 12.x. Declares the five path repositories and maps their namespaces. |
-| `kernel/composer.json` | Create | No dependencies beyond `php`. Its empty `require` list is the proof that it imports nothing. |
-| `platform/composer.json` | Create | `requires` `kernel/kernel`. Declares the `platform/contracts` virtual package that Applications depend on, so an Application cannot reach `platform`'s internals. |
-| `applications/Chinook/composer.json` | Create | `requires` `platform/contracts` and `kernel/kernel` only. The absence of any `applications/bfi` entry is what Composer enforces for G7. |
-| `applications/Bfi/composer.json` | Create | The same, mirrored. Created in Stage 1 as an empty package so the registry and the isolation matrix have two Applications to test against from the start. |
-| `phpstan.neon` | Create | `level: max`. Paths for all five packages. Registers the two custom rules and asserts that every targeted glob matches at least one file. |
-| `phpstan-rules/NoNullableInDomainRule.php` | Create | Bans nullable types in `*/src/Domain/**` and `*/src/Application/**`. Reports the approved wrapper (`Option::fromNullable`) in its error message, so a failure tells the developer what to repair. |
-| `phpstan-rules/LeaseMintingRule.php` | Create | Rejects `new EntitledLease` anywhere except inside `EntitlementGate`. |
-| `tests/Architecture/RulePathsAreNotEmptyTest.php` | Create | Every glob the rules target matches at least one file. A glob that matches nothing fails, so a misplaced `Domain` directory cannot silently escape the rules. |
-| `pest.php` | Create | `directories` for `tests/` and each package's `tests/`. Sets the test connection to the runtime role. |
-| `tests/Pest.php` | Create | Loads `pest-plugin-laravel` and asserts the connection is not the migrator. Database reset uses the truncation harness from Stage 2, not `RefreshDatabase`, because `RefreshDatabase` wraps each test in a transaction and suppresses `afterCommit` hooks. |
-| `.env.example` | Create | `DB_PORT=5437`. Separate `DB_PLATFORM_*`, `DB_TENANT_*`, `DB_IMPERSONATOR_*`, `DB_CACHE_*`, and `DB_MIGRATOR_*` blocks. `FILESYSTEM_DISK=local` for Phase 1a. |
-| `.gitignore` | Create | Ignores `build/` except `build/egm_artefacts/`. The design artefacts there, the brief, the draft, and the divergent exploration, are tracked as the record of how the design was reached. Everything else under `build/` is scratch. Also ignores `.video_agent/`, a tool marker holding a machine-specific path. |
-
-**Verification for Stage 1:** `composer install` succeeds. `vendor/bin/phpstan analyse` passes on the empty packages with zero errors, which proves the rules load. `vendor/bin/pest` runs zero tests and exits zero.
-
-### 12.2. 🧱 Stage 2: Database roles and the lease runner
-
-The security foundation. Everything after this depends on a lease being the only way to reach the database.
-
-| File | Create or modify | What and why |
-| --- | --- | --- |
-| `database/sql/00_roles.sql` | Create | Idempotent role bootstrap, run once by hand as the Herd superuser before any migration. Creates `role_migrator`, `role_platform`, `role_tenant`, `role_impersonator`, and `role_auth_bootstrap`. Sets `NOBYPASSRLS` on all four runtime roles. Not a migration, because a migration runs as `role_migrator` and cannot create the role it will run as. |
-| `database/sql/01_schemas.sql` | Create | Creates schemas `platform`, `chinook`, `bfi`. Grants `CREATE` to `role_migrator` in each and `USAGE` to the runtime roles. Kept separate from Application migrations so that an Application's migrations assume their schema exists and never create it. |
-| `config/database.php` | Modify | Connections `pgsql_platform`, `pgsql_tenant`, `pgsql_impersonator`, `pgsql_cache`, `pgsql_migrator`, and `pgsql_auth`. Each names its role's credentials. `pgsql_cache` has no transaction wrapper, so locks taken on it commit immediately. |
-| `platform/src/Tenancy/Lease/LeaseKind.php` | Create | Closed set: `read`, `write`, `tenantScope`. |
-| `platform/src/Tenancy/Lease/ReadLease.php` | Create | `final readonly class ReadLease<TApp>`. Holds `TenantId`, `ApplicationId`, `ActorId`, and the transaction handle. Cannot be constructed outside the runner. |
-| `platform/src/Tenancy/Lease/WriteLease.php` | Create | The same shape, carrying `LeaseId`. A separate type from `ReadLease`, so a read path cannot be handed to a command handler, which requires `WriteLease`. |
-| `platform/src/Tenancy/Lease/TenantScopeLease.php` | Create | For the Tenant Admin Portal. Carries `TenantId` and `ActorId` with no Application. |
-| `platform/src/Tenancy/Lease/LeaseRunner.php` | Create | The single entry point. `run(LeaseKind, TenantId, callable): Result`. Opens the transaction on `pgsql_tenant`, calls `platform.enter_tenant_scope()`, runs the closure, commits, and maps any `Throwable` to `Result\Err`. |
-| `platform/src/Tenancy/PlatformScope.php` | Create | For the Platform Portal. Opens no transaction and sets no Tenant setting, because the platform connection's grants are the scope. Gives Platform code a symmetric entry point that an arch test can require. |
-| `platform/database/migrations/0_platform_0001_create_enter_scope_functions.php` | Create | `SECURITY DEFINER` functions `platform.enter_tenant_scope(tenant uuid, application text, actor uuid)` and `platform.current_tenant()`. `current_tenant()` is `STABLE`, reads `current_setting('app.tenant_id', true)`, and raises an exception naming the setting when it is empty. It does not return `NULL` or cast an empty string. `search_path` is pinned. `EXECUTE` is granted to `role_tenant` only. |
-| `tests/Architecture/NoRawTransactionOrSetTest.php` | Create | Arch test. No class under `platform/src` or `applications/*/src` calls `DB::transaction`, `DB::beginTransaction`, or `DB::statement` with a `SET` statement, except `LeaseRunner`. |
-| `tests/Feature/Tenancy/MissingContextFailsLoudTest.php` | Create | CUJ 6. Opens a connection as `role_tenant`, runs no lease, queries a tenant table, and asserts a `PDOException` naming `app.tenant_id`. |
-
-**Verification for Stage 2:** As `role_tenant` without a lease, `SELECT` on a tenant table raises an error. Within a `ReadLease`, the same query succeeds and `current_setting('app.tenant_id')` equals the lease's Tenant. After the lease closes, the setting is empty on the same connection. All three are asserted in `MissingContextFailsLoudTest`.
-
-### 12.3. 🧱 Stage 3: Identity and Dual-Key
-
-| File | Create or modify | What and why |
-| --- | --- | --- |
-| `kernel/src/Ids/Uuid7.php` | Create | `final readonly class` wrapping a checked v7 UUID string. Its constructor rejects any other version. |
-| `kernel/src/Ids/TenantId.php`, `ApplicationId.php`, `ActorId.php`, `LeaseId.php` | Create | Typed identifiers, each wrapping a `Uuid7`. Distinct types, so a `TenantId` cannot be passed where an `ApplicationId` is expected. |
-| `platform/src/Infrastructure/Eloquent/DualKey.php` | Create | Trait. Applies `HasUuids`, overrides `uniqueIds()` to `['uuid']`, and sets `getRouteKeyName()` to `uuid`. Every owned model uses it. |
-| `platform/src/Infrastructure/Eloquent/QualifiesSchema.php` | Create | Base model that builds `$table` as `{schema}.{table}`. Eloquent does not qualify table names per model by default, and the design never relies on `search_path`. |
-| `platform/database/migrations/0_platform_0002_create_identity.php` | Create | `platform.identities`, `platform.platform_operators`, `platform.tenants`, `platform.tenant_memberships`, `platform.tenant_epochs`. All with `id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY` and `uuid UUID NOT NULL DEFAULT uuidv7()`. Each `uuid` carries `CHECK (uuid_extract_version(uuid) = 7)`. `UNIQUE (uuid)` on the platform tables, `UNIQUE (tenant_id, uuid)` on `tenant_memberships`. `tenant_epochs.tenant_epoch` is `BIGINT NOT NULL DEFAULT 1`. |
-| `platform/database/migrations/0_platform_0003_create_epoch_triggers.php` | Create | Triggers on `tenant_epochs` and `tenant_memberships` that increment the counter and issue `NOTIFY`. They fire inside the writing transaction, so a rollback does not increment. |
-| `platform/database/migrations/0_platform_0004_grant_auth_bootstrap.php` | Create | `SELECT` on the identity columns of the four key tables for `role_auth_bootstrap`, and nothing else. |
-| `platform/src/Infrastructure/Eloquent/Identity.php`, `Tenant.php`, `TenantMembership.php`, `PlatformOperator.php` | Create | Eloquent adapters. They expose `id` and `uuid` to Infrastructure code only and are never returned from a Domain or Application service. |
-| `tests/Feature/Identity/DualKeyTest.php` | Create | Creating a model through Eloquent yields a `uuid` that `uuid_extract_version` reports as 7. Inserting a row with a v4 `uuid` by raw SQL fails the check constraint. A factory-made model has a `uuid` before it is saved. |
-| `tests/Feature/Identity/EpochTriggerTest.php` | Create | An Entitlement change increments `tenant_epoch` by one. A membership role change increments that row's `principal_epoch` and no other. A rolled-back change increments nothing. |
-
-**Verification for Stage 3:** `DualKeyTest` and `EpochTriggerTest` pass as `role_tenant` and `role_platform` respectively.
-
-### 12.4. 🧱 Stage 4: Subscriptions, Entitlements, and the Application catalog
-
-| File | Create or modify | What and why |
-| --- | --- | --- |
-| `platform/src/Domain/Subscriptions/Plan.php`, `Subscription.php`, `Entitlement.php` | Create | Entities. `Entitlement` holds `TenantId`, `ApplicationId`, and a `DateRange` value object whose upper bound may be open. The open bound is a value, not a `null`. |
-| `platform/src/Domain/Subscriptions/SubscriptionState.php` | Create | A closed set: `trial`, `active`, `past_due`, `suspended`, `cancelled`. Allowed transitions are rows in a table, not an enum column, so they are data a test can read. |
-| `platform/src/Domain/Subscriptions/EntitlementLedgerEntry.php` | Create | The append-only entry type. Records the change, the Actor, a reason code, and the time. There is no update or delete path. |
-| `platform/src/Domain/Subscriptions/ChangeEntitlement.php` | Create | Command. Requires a reason code. Carries the Tenant, the Application, and the new validity range. |
-| `platform/src/Application/Subscriptions/ChangeEntitlementHandler.php` | Create | Requires a `PlatformLease`. Writes the ledger entry and the Entitlement range in one transaction on the platform connection. |
-| `platform/src/Application/Subscriptions/BillingGateway.php` | Create | The port interface. One method, `synchronise(TenantId): Result`. |
-| `platform/src/Infrastructure/Billing/InternalBillingGateway.php` | Create | The single v1 implementation. Reads the ledger and returns it unchanged. It exists so the port has a concrete class and is not a test-only abstraction. |
-| `platform/database/migrations/0_platform_0005_create_subscriptions.php` | Create | `platform.plans`, `plan_applications`, `subscriptions`, `subscription_state_transitions`, `entitlements`, `entitlement_ledger`. `entitlements.validity` is `tstzrange NOT NULL`. An exclusion constraint with `btree_gist` on `(tenant_id, application_id, validity)` prevents two open Entitlements for the same pair. The `entitlement_ledger` table has an `INSERT`-only grant and a trigger that rejects `UPDATE` and `DELETE`. |
-| `platform/database/migrations/0_platform_0006_create_entitlement_is_open.php` | Create | `STABLE SECURITY DEFINER` function `platform.entitlement_is_open(tenant bigint, application text)`. Reads `platform.entitlements` for a row with matching `tenant_id` and `application_id` where `validity @> now()`. `EXECUTE` granted to `role_tenant` and `role_impersonator`. |
-| `platform/database/migrations/0_platform_0007_create_applications.php` | Create | `platform.applications` with `id`, `uuid`, `slug`, `schema_name`, and `storage_prefix`. A unique constraint on `slug`. |
-| `platform/src/Application/Applications/ApplicationRegistry.php` | Create | The in-memory list of installed Applications, each with slug, manifest UUID, schema name, and migration path. One line per Application. |
-| `platform/src/Application/Applications/VerifyCatalogMatchesRegistry.php` | Create | A deploy-time check. Compares `platform.applications` to the registry and fails on any difference in slug or UUID. |
-| `platform/src/Filament/Platform/Resources/PlanResource.php`, `SubscriptionResource.php`, `TenantResource.php` | Create | Platform Portal screens. `SubscriptionResource` includes the action that disables an Application for a Tenant, which calls `ChangeEntitlementHandler`. |
-| `tests/Feature/Subscriptions/EntitlementLifecycleTest.php` | Create | CUJ 1. Disabling writes one ledger entry, increments `tenant_epoch`, and leaves Application row counts unchanged. |
-| `tests/Feature/Subscriptions/ExclusionConstraintTest.php` | Create | A second open Entitlement for the same Tenant and Application fails at insert. |
-| `tests/Feature/Subscriptions/LedgerIsAppendOnlyTest.php` | Create | `UPDATE` and `DELETE` on the ledger raise an error as `role_platform`. |
-
-**Verification for Stage 4:** The three tests pass. `VerifyCatalogMatchesRegistry` exits zero after seeding and exits non-zero after a deliberate registry edit.
-
-### 12.5. 🧱 Stage 5: Application Contract, impersonation, and the policy function
-
-The Platform-side pieces that every Application depends on. No Application tables exist yet.
-
-| File | Create or modify | What and why |
-| --- | --- | --- |
-| `platform/contracts/src/ApplicationContract.php` | Create | The interface an Application implements. `manifest(): ApplicationManifest` and `contribution(): PortalContribution`. No method receives a panel, a request, a router, or a connection. |
-| `platform/contracts/src/ApplicationManifest.php` | Create | `final readonly class` carrying the hard-coded UUIDv7, slug, schema name, storage prefix, permission prefix, and migration path. |
-| `platform/contracts/src/PortalContribution.php` | Create | `final readonly class` listing the Application's Resources, Pages, Widgets, and navigation items as class strings. The Platform applies these to the panel itself. |
-| `platform/contracts/src/EnableTenant.php`, `PurgeTenant.php` | Create | The two hooks. Interfaces with a default no-op, so an Application implements them only if it has work to do on enable or purge. |
-| `platform/src/Filament/ApplicationPortal/ApplyApplicationContributions.php` | Create | The one place contributions reach a panel. Iterates the registry and registers each contribution. |
-| `platform/database/migrations/0_platform_0008_create_impersonation.php` | Create | `platform.impersonation_grants` with `operator_id`, `tenant_id`, an array of `application_id`, `reason_code`, and `expires_at NOT NULL`. A revoked grant is a row in `platform.impersonation_revocations`, not a nullable column on the grant. Function `platform.impersonation_allows(grant bigint, tenant bigint, application text)` checks expiry against `now()`. |
-| `platform/database/migrations/0_platform_0009_create_application_rows_visible.php` | Create | `STABLE SECURITY DEFINER` function `platform.application_rows_visible(application text)`. It ORs the Tenant clause (`tenant_id = current_tenant()` and `entitlement_is_open(current_tenant(), application)`) with the impersonation clause. `search_path` pinned. `EXECUTE` granted to `role_tenant` and `role_impersonator`. This is the only function an Application policy calls. |
-| `platform/database/migrations/0_platform_0010_grant_impersonator.php` | Create | `SELECT` on Application tables and on `impersonation_grants` for `role_impersonator`, and no write grant of any kind. Run after Stage 6 creates the Application tables, which the migration ordering in Stage 8 covers. |
-| `platform/src/Application/Impersonation/StartSupportSession.php` | Create | Command carrying the Operator, the Tenant, the Applications in scope, and a reason code. |
-| `platform/src/Application/Impersonation/StartSupportSessionHandler.php` | Create | Mints a grant valid for at most thirty minutes. Requires a `PlatformLease`. |
-| `platform/src/Filament/Platform/Pages/StartSupportSession.php` | Create | The Platform Portal page an Operator uses to start a session. |
-| `tests/Feature/Impersonation/GrantIsTimeBoundedTest.php` | Create | A grant reads rows before `expires_at` and none after. |
-
-**Verification for Stage 5:** `GrantIsTimeBoundedTest` passes once Stage 6 supplies Application tables to read. Before that, the migration runs and the function exists.
-
-### 12.6. 🧱 Stage 6: Chinook schema, RLS, and isolation tests
-
-Chinook's tables, the policy on each, and the tests that prove isolation. The isolation tests are generated from the registry, so the same files cover BFI when it arrives.
-
-| File | Create or modify | What and why |
-| --- | --- | --- |
-| `applications/Chinook/src/ChinookApplication.php` | Create | Implements `ApplicationContract`. Its manifest UUID is a constant, the same in every environment. Slug `chinook`, schema `chinook`. |
-| `applications/Chinook/database/migrations/0_chinook_0001_create_reference_tables.php` | Create | `chinook.genres`, `media_types`. Shared reference: no `tenant_id`, readable by `role_tenant`, writable by `role_platform`. |
-| `applications/Chinook/database/migrations/0_chinook_0002_create_catalogue.php` | Create | `chinook.artists`, `albums`, `tracks`, `playlists`, `playlist_tracks`, `track_composers`. Every table carries `tenant_id BIGINT NOT NULL`, `id BIGINT GENERATED ALWAYS AS IDENTITY`, `uuid UUID NOT NULL DEFAULT uuidv7()` with the version check, and `UNIQUE (tenant_id, uuid)`. Foreign keys are composite `(tenant_id, parent_id)`. `bytes` and `unit_price` are `BIGINT` minor units with a currency code, not `NUMERIC`. |
-| `applications/Chinook/database/migrations/0_chinook_0003_create_customers_and_invoices.php` | Create | `chinook.customers`, `customer_companies`, `customer_faxes`, `customer_regions`, `employees`, `employee_reporting_lines`, `invoices`, `invoice_billing_regions`, `invoice_lines`. The same Dual-Key and composite foreign key pattern. The fact tables hold what the source stored as `NULL`. |
-| `applications/Chinook/database/migrations/0_chinook_0004_enable_rls.php` | Create | For every table in the two previous migrations: `ENABLE ROW LEVEL SECURITY`, `FORCE ROW LEVEL SECURITY`, and one policy `tenant_isolation` whose `USING` and `WITH CHECK` both call `platform.application_rows_visible('chinook')`. Grants `SELECT, INSERT, UPDATE, DELETE` to `role_tenant`. |
-| `applications/Chinook/database/migrations/0_chinook_0005_seed_for_matrix.php` | Create | Creates two seed Tenants and assigns each a copy of the catalogue. The isolation matrix then has real rows in two Tenants from the first run. The full Chinook import is Stage 12. |
-| `tests/Architecture/ApplicationPackageIsolationTest.php` | Create | Reads `vendor/composer/installed.json`. Asserts no `applications/*` package requires another `applications/*` package. |
-| `tests/Architecture/ForeignKeysPointInwardTest.php` | Create | Queries `pg_constraint`. Asserts every foreign key from an Application schema resolves to the same schema or to `platform`, and none from `platform` resolves to an Application schema. |
-| `tests/Architecture/EveryTenantTableHasForcedRlsTest.php` | Create | Queries `pg_class`. For every table in every Application schema, `relrowsecurity` and `relforcerowsecurity` are both true. A newly added table without a policy fails this test. |
-| `tests/Feature/Isolation/TenantIsolationMatrixTest.php` | Create | Generated from the registry. For every pair of Tenants and every Application, a Tenant that holds only Application A reads zero rows of Application B. Covers CUJ 3 and CUJ 11. |
-| `tests/Feature/Isolation/MissingContextFailsLoudTest.php` | Modify | The Stage 2 test now runs against real Chinook tables instead of a placeholder. |
-| `tests/Feature/Isolation/RevocationBlocksAtDatabaseTest.php` | Create | Revokes an Entitlement, then runs a `SELECT` in a fresh lease. Asserts zero rows and that `entitlement_is_open` returned false, so the result is explained rather than mysterious. |
-| `tests/Feature/Isolation/EntitlementCheckEvaluatesOnceTest.php` | Create | Resolves the measurement half of Wayfinder ticket S-339. Captures `EXPLAIN (ANALYZE, BUFFERS)` for a join across two large Chinook tables and asserts the entitlement function appears as an InitPlan, not once per row. |
-| `tests/Feature/Isolation/ImpersonationTest.php` | Create | A grant scoped to one Tenant and one Application reads that Application's rows, cannot read another Application's, cannot write, and stops working after `expires_at`. Runs once Stage 6 tables exist. |
-
-**Verification for Stage 6:** The isolation matrix passes for two Tenants and two Applications. `ForeignKeysPointInwardTest`, `ApplicationPackageIsolationTest`, and `EveryTenantTableHasForcedRlsTest` pass. `EntitlementCheckEvaluatesOnceTest` passes, or it names the per-row evaluation and the projection swap in Decision 2 is triggered.
-
-### 12.7. 🧱 Stage 7: RBAC and the `EntitledLease`
-
-| File | Create or modify | What and why |
-| --- | --- | --- |
-| `platform/database/migrations/0_platform_0011_create_rbac.php` | Create | `platform.roles`, `permissions`, `platform_role_assignments`, `tenant_role_assignments`, `tenant_application_role_assignments`. Every column `NOT NULL`. `tenant_application_role_assignments.application_id` is `NOT NULL`, which is the difference from a nullable scope column. |
-| `platform/src/Domain/Access/Role.php`, `Permission.php`, `AccessScope.php` | Create | `AccessScope` is a closed set: `platform`, `tenant`, `tenant-application`. `Permission` carries an Application prefix, so `chinook.album.edit` and `bfi.film.edit` are distinct permissions. |
-| `platform/src/Domain/Access/GrantValidator.php` | Create | The "thymic" check. Given the grantor's assignments and a proposed assignment, returns `Result`. It rejects any assignment whose scope exceeds the grantor's. It also rejects one that attaches a `platform` permission to a tenant-scoped role. Makes CUJ 10 true. |
-| `platform/src/Application/Access/AssignRoleHandler.php` | Create | Requires a `TenantScopeLease` or a `PlatformLease` according to the scope being granted. Calls `GrantValidator` before writing. |
-| `platform/src/Application/Access/PermissionResolver.php` | Create | The one evaluator. Given a membership and an Application, returns the set of effective permissions. Read straight from the assignment tables on every call, with no cache. |
-| `platform/src/Policies/TenantModelPolicy.php` | Create | Base Laravel Policy. Delegates to `PermissionResolver`. Every Application Policy extends it. |
-| `platform/src/Tenancy/Entitlement/EntitledLease.php` | Create | `final readonly class EntitledLease<TApp>`. Private constructor. Carries the `WriteLease` or `ReadLease`, the Tenant, the Application, the Actor, and the resolved permissions. |
-| `platform/src/Tenancy/Entitlement/EntitlementGate.php` | Create | The only code that mints an `EntitledLease`. `withinLease(TenantId, ActorId, TApp, callable): Result`. Opens the lease, calls `entitlement_is_open`, and returns `Err(EntitlementDenied)` without running the closure if it is not open. |
-| `platform/src/Tenancy/Entitlement/EntitlementDenied.php` | Create | The typed error. Carries the Tenant, Application, and a correlation identifier, so a refusal can be traced. |
-| `platform/src/Filament/Shared/EntitlementMiddleware.php` | Create | Persistent Livewire middleware. Runs the Entitlement check before a component hydrates. A denial renders the explicit not-entitled page from CUJ 2, never an empty table or a 404. |
-| `platform/src/Filament/Shared/RecordsRefusal.php` | Create | Writes a refusal record with the request's structured context. Called from the middleware, the Policy, and the epoch guard, so all three leave the same shape of evidence. |
-| `platform/src/Filament/TenantAdmin/Resources/MemberResource.php`, `RoleResource.php` | Create | Tenant Admin Portal screens for memberships and roles. The role-assignment form calls `AssignRoleHandler`. |
-| `tests/Feature/Access/GrantValidatorTest.php` | Create | CUJ 10. A Tenant Administrator cannot create a `platform`-scoped assignment or attach a `platform` permission to a tenant role. |
-| `tests/Feature/Access/PerApplicationRolesTest.php` | Create | CUJ 9. A Member who is `CatalogEditor` in Chinook and `Viewer` in BFI can edit a Chinook album and cannot edit a BFI film. |
-| `tests/Feature/Access/GateDeniesWithoutEntitlementTest.php` | Create | `withinLease` returns `Err(EntitlementDenied)` for an unentitled Tenant and never runs the closure. |
-| `tests/Architecture/LeaseMintingTest.php` | Create | Mirrors the PHPStan rule at runtime. Only `EntitlementGate` may hold a constructing call to `EntitledLease`. |
-
-**Verification for Stage 7:** The four tests pass. `vendor/bin/phpstan analyse` reports no `LeaseMintingRule` or `NoNullableInDomainRule` violations.
-
-### 12.8. 🧱 Stage 8: The functional kernel
-
-The eight monads, with no Laravel dependency. Stage 8 is where Wayfinder ticket S-338 is resolved: the type-inference test is the gate.
-
-| File | Create or modify | What and why |
-| --- | --- | --- |
-| `kernel/src/Fp/Option.php` | Create | `Option<T>`. `some(T)`, `none()`, `fromNullable(T|null)`. `map`, `flatMap`, `getOrElse`, `match`. `fromNullable` is the single approved crossing from a nullable framework value. The custom PHPStan rule names it in every error. |
-| `kernel/src/Fp/Result.php` | Create | `Result<T, E>`. `ok(T)`, `err(E)`, `map`, `mapErr`, `flatMap`, `getOrElse`, `match`. |
-| `kernel/src/Fp/Validation.php` | Create | `Validation<E, T>`. `success(T)`, `failure(NonEmptyList<E>)`. `map`, `flatMap`, `zip`. `zip` accumulates errors instead of stopping at the first, which is what form decoding needs. |
-| `kernel/src/Fp/NonEmptyList.php` | Create | `NonEmptyList<T>`. Constructible only through `of(T, T ...)`, so the type carries its own guarantee. |
-| `kernel/src/Fp/Reader.php` | Create | `Reader<R, T>`. `run(R): T`. `map`, `flatMap`. Used for reading the lease's Tenant and Actor without passing them through every signature. |
-| `kernel/src/Fp/IO.php` | Create | `IO<T>`. A deferred effect, `run(): T`. `map`, `flatMap`. Constructible only through `IO::defer(callable)`. |
-| `kernel/src/Fp/State.php` | Create | `State<S, T>`. `run(S): Pair<S, T>`. `map`, `flatMap`. |
-| `kernel/src/Fp/Writer.php` | Create | `Writer<W, T>`. `run(): Pair<W, T>`. `map`, `flatMap`, `tell(W)`. `W` is constrained to have a monoid: a combine operation and an identity. |
-| `kernel/src/Fp/Monoid.php` | Create | The combine-and-identity contract `Writer` needs. Implemented for `NonEmptyList`, string lists, and a log-entry list. |
-| `kernel/tests/Fp/MonadLawsTest.php` | Create | For each of the eight: left identity, right identity, and associativity. These are the tests that make the word "monad" a checked claim rather than a label. |
-| `kernel/tests/Fp/TypeInferenceTest.php` | Create | Resolves S-338. A piped chain of at least four stages per monad, with PHPStan `level: max` assertions on the inferred type of the final value. Asserts the precise type and zero `@phpstan-ignore`. |
-| `kernel/tests/Fp/PipeChainTest.php` | Create | One end-to-end chain mixing `Validation`, `Result`, and `Option` through the pipe operator, typed through a Laravel-free decoder. |
-
-**Verification for Stage 8:** `MonadLawsTest` passes for all eight. `TypeInferenceTest` passes under `vendor/bin/phpstan analyse`. A monad that fails inference is reshaped until it passes, per the Q4 decision, and the reshape is recorded in the ticket.
-
-### 12.9. 🧱 Stage 9: Null-boundary decoders
-
-| File | Create or modify | What and why |
-| --- | --- | --- |
-| `platform/src/Infrastructure/Decoding/RowDecoder.php` | Create | Base class. Turns an Eloquent row's attributes into a `Validation` of a Domain entity. A missing or mistyped key is an accumulated error, not a `null`. |
-| `platform/src/Infrastructure/Decoding/FormDecoder.php` | Create | Base class. Turns a Filament form's state array into a `Validation` of a command. Empty inputs become field absences or typed errors. |
-| `platform/src/Infrastructure/Decoding/ValidationError.php` | Create | The error type. Carries a field name and a reason. Filament maps it to a form error by field name. |
-| `applications/Chinook/src/Infrastructure/Decoding/AlbumRowDecoder.php`, `TrackRowDecoder.php`, `InvoiceRowDecoder.php` | Create | One per aggregate root. Child entities are decoded by their own decoder and composed through `Validation::zip`. |
-| `applications/Chinook/src/Infrastructure/Decoding/AlbumFormDecoder.php`, `TrackFormDecoder.php` | Create | One per Filament form. |
-| `tests/Feature/Decoding/RowDecoderTest.php` | Create | A row with a missing key yields `failure(NonEmptyList<ValidationError>)` naming the key. It never yields a `null` field. |
-| `tests/Feature/Decoding/FormDecoderTest.php` | Create | An empty form input yields a typed error or an absent field, never `null` in the resulting command. |
-
-**Verification for Stage 9:** Both tests pass. `vendor/bin/phpstan analyse` reports no nullable type in any `Domain/` or `Application/` namespace.
-
-### 12.10. 🧱 Stage 10: The three panels and the Livewire epoch binding
-
-| File | Create or modify | What and why |
-| --- | --- | --- |
-| `platform/src/Filament/Platform/PlatformPanelProvider.php` | Create | Panel at `/platform`. Its own guard and session cookie. Uses the `pgsql_platform` connection. |
-| `platform/src/Filament/TenantAdmin/TenantAdminPanelProvider.php` | Create | Panel at `/tenant/{tenant}` with Filament's tenant model. Uses the `pgsql_tenant` connection. |
-| `platform/src/Filament/ApplicationPortal/ApplicationPanelProvider.php` | Create | Panel at `/app/{tenant}`. Contributions are applied here by `ApplyApplicationContributions`. Uses the `pgsql_tenant` connection. |
-| `platform/src/Filament/Shared/LoginHub.php` | Create | The `/` page. One login form. On success, lists the Tenant portals the identity belongs to and, for an Operator, the Platform Portal. |
-| `platform/src/Filament/Shared/PanelSwitcher.php` | Create | A page-level component rendering one link per portal the actor may enter. No re-authentication, because the tenant panels share a guard. |
-| `platform/src/Filament/Shared/ResolveTenant.php` | Create | The `TenantResolver` implementation. `fromRequest(Request): Result<TenantId>`. Looks up by `uuid`. Applications never read `{tenant}` themselves. |
-| `platform/src/Tenancy/Epoch/EpochToken.php` | Create | The signed token. `sign(tenant, panel, actor, tenant_epoch, principal_epoch)` and `verify(string): Result<EpochClaims>`. HMAC with the application key. |
-| `platform/src/Tenancy/Epoch/BindEpochToSnapshot.php` | Create | Livewire hooks. Adds the token on dehydrate and verifies it on hydrate, before any model is restored. |
-| `platform/src/Tenancy/Epoch/EpochGuard.php` | Create | Compares the token's epochs to the live values. Returns `Proceed`, `Drift`, or `Replay`. |
-| `platform/src/Tenancy/Epoch/Reconnect.php` | Create | The Filament action behind the modal's Reconnect button. Gets live epochs and re-signs the snapshot. Does not touch form state. |
-| `platform/src/Filament/Shared/RevocationModal.php` | Create | The block-and-preserve modal. Rendered by the component on `Drift`. Offers Reconnect and Leave. |
-| `platform/src/Filament/Shared/PollEpoch.php` | Create | A `wire:poll` on the panel layouts, every sixty seconds, that runs `EpochGuard` so an idle tab notices a change without user interaction. |
-| `platform/src/Filament/Shared/EpochStatusController.php` | Create | The lightweight endpoint the poll calls. Returns the live epochs. No database write. |
-| `platform/src/Filament/Shared/NotEntitledPage.php` | Create | The explicit page from CUJ 2. Names the Application. Not a 404. |
-| `platform/src/Filament/Shared/DisabledApplicationPage.php` | Create | Where read-only components are sent on a mismatch. States that data is preserved. |
-| `platform/resources/views/filament/shared/revocation-modal.blade.php` | Create | The modal's Blade view. |
-| `platform/src/Http/Middleware/AttachRequestContext.php` | Create | Adds the structured context to the log channel for every request. |
-| `tests/Feature/Epoch/ReplayedSnapshotIsRejectedTest.php` | Create | CUJ 4. A snapshot signed at an old epoch is rejected with `409` before any Chinook query. Asserted by asserting no `chinook` table appears in the query log. |
-| `tests/Feature/Epoch/ReconnectResignsTest.php` | Create | After a Reconnect, the same component's next request succeeds and its form state is unchanged. |
-| `tests/Feature/Epoch/CrossTenantReplayIsRejectedTest.php` | Create | A snapshot signed for Tenant A sent in a session for Tenant B is rejected. |
-| `tests/Feature/Portal/LoginHubTest.php` | Create | A Member of two Tenants sees both. An Operator sees the Platform Portal. A Member does not. |
-
-**Verification for Stage 10:** The four tests pass. `ReplayedSnapshotIsRejectedTest` is the one that makes path-based tenancy safe under Livewire.
-
-### 12.11. 🧱 Stage 11: Chinook Domain, Filament surface, and the queue envelope
-
-| File | Create or modify | What and why |
-| --- | --- | --- |
-| `applications/Chinook/src/Domain/Album.php`, `Track.php`, `Artist.php`, `Playlist.php`, `Customer.php`, `Invoice.php`, `InvoiceLine.php` | Create | Entities. Every constructor parameter non-nullable. Each carries its `Uuid7`, so it is fully identified before persistence. `Invoice` holds a `NonEmptyList<InvoiceLine>`, so an invoice with no lines is unrepresentable. |
-| `applications/Chinook/src/Domain/Money.php` | Create | Value object. Minor units as `BIGINT` plus a currency code. Replaces `NUMERIC(10,2)`. |
-| `applications/Chinook/src/Domain/CataloguePolicy.php`, `InvoicingPolicy.php` | Create | Laravel Policies extending `TenantModelPolicy`. Check `PermissionResolver`. |
-| `applications/Chinook/src/Application/Catalogue/CreateAlbumHandler.php`, `UpdateAlbumHandler.php`, `CreateTrackHandler.php` | Create | Command handlers. Each takes an `EntitledLease<ChinookApplication>` as its first parameter and a `WriteLease`. |
-| `applications/Chinook/src/Application/Catalogue/ListAlbumsHandler.php`, `ListTracksHandler.php` | Create | Read handlers. Take `EntitledLease<ChinookApplication>` over a `ReadLease`. |
-| `applications/Chinook/src/Application/Invoicing/CreateInvoiceHandler.php` | Create | Writes the invoice and its lines in one `WriteLease`. |
-| `applications/Chinook/src/Application/Preview/IssuePreviewUrlHandler.php` | Create | Mints a short-lived audio preview URL. Requires an `EntitledLease`. In Phase 1a the `AssetStore` is local disk, so it returns a signed local route. |
-| `applications/Chinook/src/Infrastructure/Eloquent/AlbumModel.php`, `TrackModel.php`, and the rest | Create | Eloquent adapters. Use `DualKey` and `QualifiesSchema`. Map to Domain entities through the Stage 9 decoders. |
-| `applications/Chinook/src/Filament/Resources/AlbumResource.php`, `TrackResource.php`, `ArtistResource.php`, `PlaylistResource.php`, `CustomerResource.php`, `InvoiceResource.php` | Create | One Filament Resource per aggregate root. Table queries run inside a `ReadLease`. Actions run inside `WriteLease` through the handlers. `canAccess` and each action's authorization call the Stage 7 Policies. |
-| `applications/Chinook/src/Filament/Resources/AlbumResource/Pages/ListAlbums.php`, `CreateAlbum.php`, `EditAlbum.php` | Create | Page classes. The same pattern for every Resource. Class names carry the aggregate name, so two Applications cannot collide on a Livewire component name. |
-| `applications/Chinook/src/Filament/Widgets/CatalogueOverviewWidget.php` | Create | A dashboard widget. Gated by the same Entitlement middleware as Resources. |
-| `applications/Chinook/src/ChinookPermissionCatalog.php` | Create | The Application's permission list, prefixed `chinook.`. Seeded into `platform.permissions` by the Application's own migration. |
-| `applications/Chinook/database/migrations/0_chinook_0006_seed_permissions.php` | Create | Inserts the permission catalog. The only `platform.*` write an Application makes, and it is insert-only on its own prefixed rows. |
-| `platform/src/Tenancy/Jobs/CarriesTenantContext.php` | Create | Job interface. Every tenant-scoped job carries `tenant_uuid`, `application_slug`, `actor_uuid`, and the epochs at enqueue time. |
-| `platform/src/Tenancy/Jobs/RestoreTenantContext.php` | Create | Job middleware. Opens a lease, checks the Entitlement, and either runs the job or ends it with a terminal `EntitlementRevoked` outcome. Never retries on that outcome. |
-| `platform/src/Tenancy/Jobs/JobOutcome.php` | Create | The terminal outcome type. Recorded to a job-outcome log with the Tenant and reason. |
-| `applications/Chinook/src/Application/Catalogue/ExportCatalogueJob.php` | Create | Implements `CarriesTenantContext`. The large export used by CUJ 5. |
-| `platform/src/Filament/Shared/RunQueryInsideLease.php` | Create | The helper Filament table queries call, so a Resource's `getTableQuery` is one line inside a `ReadLease`. |
-| `tests/Feature/Chinook/CreateAlbumTest.php` | Create | An entitled Member with `chinook.album.create` creates an album. A Member without the permission is refused. An unentitled Tenant never reaches the handler. |
-| `tests/Feature/Chinook/InvoiceRequiresLinesTest.php` | Create | An invoice with an empty line list fails validation. The type `NonEmptyList<InvoiceLine>` cannot be built empty. |
-| `tests/Feature/Jobs/JobOutlivingEntitlementTest.php` | Create | CUJ 5. A queued job whose Entitlement was revoked ends with `EntitlementRevoked`, is not retried, does not appear in `failed_jobs`, and queried no Chinook table. |
-
-**Verification for Stage 11:** The three tests pass. Every Chinook handler's first parameter is an `EntitledLease<ChinookApplication>`, which the PHPStan `LeaseMintingRule` and the arch test together make checkable.
-
-### 12.12. 🧱 Stage 12: Cache, storage, Reverb, and the Chinook import
-
-Phase 1a closes at the end of this stage, except for the RustFS and Reverb rows, which are Phase 1b.
-
-| File | Create or modify | What and why |
-| --- | --- | --- |
-| `config/cache.php` | Modify | Default store `database` on the `pgsql_cache` connection. No Redis or Memcached store is configured anywhere. |
-| `platform/database/migrations/0_platform_0012_split_cache_tables.php` | Create | Alters `cache` to `UNLOGGED` with `fillfactor = 70` and tuned autovacuum. Leaves `cache_locks`, `sessions`, `jobs`, and `failed_jobs` logged. |
-| `platform/src/Cache/ScopedCacheKey.php` | Create | `final readonly class`. Built only from `TenantId`, both epochs, and a purpose string. A raw string cache key cannot be constructed in Domain or Application code. |
-| `platform/src/Cache/SweepStaleEpochs.php` | Create | A scheduled command removing entries whose key carries an epoch older than the live one. |
-| `platform/contracts/src/AssetStore.php` | Create | The port. `store(TenantId, ApplicationId, bytes): Result<AssetRef>` and `previewUrl(AssetRef, ttl): Result<string>`. |
-| `platform/src/Infrastructure/Assets/LocalAssetStore.php` | Create | Phase 1a implementation. Writes under `storage/app/media/tenants/{tenant_uuid}/{application_slug}/`, the same key shape RustFS will use. |
-| `platform/src/Infrastructure/Assets/RustFsAssetStore.php` | Create | Phase 1b implementation. Same methods. Endpoint, signing host, and public host are all `https://rustfs.herd.test`, with path-style addressing. Created in Phase 1b. |
-| `config/filesystems.php` | Modify | A `media` disk on `local` for Phase 1a. Phase 1b changes the driver to `s3` and nothing else. |
-| `platform/src/Broadcasting/EntitlementChanged.php` | Create | The event. Implements `ShouldBroadcastAfterCommit`, so it is never dispatched before the ledger write commits. Carries the Tenant and the new epochs. |
-| `platform/src/Broadcasting/Channels/TenantEpochChannel.php` | Create | Channel name includes the Tenant and the epochs. Authorization requires a live membership, checked on subscribe. |
-| `platform/src/Console/ListenForEpochChange.php` | Create | A `LISTEN tenant_epoch` worker. On a `NOTIFY` it dispatches `EntitlementChanged`, which reaches open tabs through Reverb. Created in Phase 1b. |
-| `applications/Chinook/database/seeders/ChinookSeeder.php` | Create | Imports Chinook v1.4.5. Assigns every row to a seed Tenant, generates Dual-Key columns, and splits the source's `NULL` columns into the Stage 6 fact tables. Idempotent on re-run. |
-| `applications/Chinook/database/seeders/ChinookSourceParser.php` | Create | Parses the upstream `Chinook_PostgreSql.sql`. Kept separate from the seeder so the parser is unit-testable without a database. |
-| `tests/Feature/Cache/LocksSurviveCacheLossTest.php` | Create | CUJ 12. Truncates `cache` and asserts a held lock in `cache_locks` is still held. |
-| `tests/Feature/Cache/NoCachedDecisionsTest.php` | Create | Arch test. No cache read occurs inside `EntitlementGate`, `PermissionResolver`, or any Policy. |
-| `tests/Feature/Assets/AssetKeyShapeTest.php` | Create | An asset stored for Tenant A has a key under A's prefix, and `previewUrl` requires an active Entitlement. |
-| `tests/Feature/Broadcasting/DispatchesAfterCommitTest.php` | Create | `EntitlementChanged` is not dispatched when the enclosing transaction rolls back. Uses the truncation harness, because `RefreshDatabase` would suppress the hook. |
-| `tests/Feature/Chinook/SeedCountsTest.php` | Create | After the import: 347 albums, 3,503 tracks, 412 invoices, 2,240 invoice lines, 2,526 rows in `track_composers`, 7 in `employee_reporting_lines`. The counts come from S-337. |
-
-**Verification for Stage 12:** The five tests pass. Phase 1a is complete when they do, with RustFS and Reverb still unwired. Phase 1b is the two AssetStore and broadcasting rows.
-
-### 12.13. 🧱 Stage 13: Observability and the diagnostic command
-
-| File | Create or modify | What and why |
-| --- | --- | --- |
-| `platform/src/Observability/RequestContext.php` | Create | `final readonly class` carrying `correlation_id`, `panel`, `actor_uuid`, `access_scope`, `tenant_uuid`, `application_slug`, `database_role`, and `lease_open`. |
-| `platform/src/Observability/RefusalRecord.php` | Create | The refusal type written by `RecordsRefusal`. Carries the context and the layer that refused: `policy`, `epoch_guard`, or `entitlement_gate`. |
-| `platform/src/Observability/ExplainAccess.php` | Create | The logic behind `app:diagnose-access`. Given a Member, a Tenant, and an Application, returns each layer's verdict in order: membership, Entitlement, roles, permissions, and the RLS policy that would apply. |
-| `platform/src/Console/DiagnoseAccessCommand.php` | Create | `app:diagnose-access`. Prints `ExplainAccess` as a table. Runs on the platform connection so it can read across Tenants, and records its own access as a refusal-free audit entry. |
-| `platform/src/Console/VerifyRlsCoverage.php` | Create | `app:verify-rls`. A deploy-time command that runs the same checks as `EveryTenantTableHasForcedRlsTest` and exits non-zero on any gap. |
-| `platform/src/Console/VerifyCatalogMatchesRegistryCommand.php` | Create | `app:verify-catalog`. Wraps the Stage 4 check as a command. |
-| `platform/src/Health/ReadinessCheck.php` | Create | Checks five things. PostgreSQL is version 18 or later. The runtime connection's role is not the migrator. Every tenant table has forced RLS. Reverb is reachable. The media disk is writable. |
-| `tests/Feature/Observability/DiagnoseAccessTest.php` | Create | For a Member with a revoked Entitlement, the output names the Entitlement layer and no other. |
-| `tests/Feature/Observability/RefusalIsRecordedTest.php` | Create | A Policy denial, an epoch rejection, and a gate denial each write one `RefusalRecord` with the right layer. |
-
-**Verification for Stage 13:** Both tests pass. `app:verify-rls` and `app:verify-catalog` exit zero on a sound system and non-zero after a deliberate fault.
-
-### 12.14. 🧱 Stage 14: BFI
-
-Phase 2. Nothing in this stage edits a file outside `applications/Bfi/` or the registry. That is the claim CUJ 11 tests.
-
-| File | Create or modify | What and why |
-| --- | --- | --- |
-| `applications/Bfi/src/BfiApplication.php` | Create | Implements `ApplicationContract`. Slug `bfi`, schema `bfi`. |
-| `applications/Bfi/database/migrations/0_bfi_0001_create_films.php` | Create | `bfi.films`, `distributors`, `film_titles`, `film_release_dates` (with a precision column: `day`, `month`, `year`), `film_runtimes`, `film_certifications`. Dual-Key on every table. |
-| `applications/Bfi/database/migrations/0_bfi_0002_create_releases.php` | Create | `bfi.releases`, `weekend_charts`, `annual_admissions`. |
-| `applications/Bfi/database/migrations/0_bfi_0003_create_credits.php` | Create | `bfi.people`, `film_credits` with a role column. Sourced from Wikidata. |
-| `applications/Bfi/database/migrations/0_bfi_0004_enable_rls.php` | Create | The same policy pattern as Chinook, calling `platform.application_rows_visible('bfi')`. |
-| `applications/Bfi/database/migrations/0_bfi_0005_seed_permissions.php` | Create | The `bfi.` permission catalog. |
-| `applications/Bfi/database/seeders/BfiBoxOfficeSeeder.php` | Create | Parses the weekly Weekend Box Office `.ods` files. Skips the title row and any non-data row, including the "Hello to Jason Isaacs" row. |
-| `applications/Bfi/database/seeders/BfiYearbookSeeder.php` | Create | Parses the Statistical Yearbook top-films and admissions tables. |
-| `applications/Bfi/database/seeders/BfiCreditsSeeder.php` | Create | Loads credits from a Wikidata extract that was downloaded ahead of time. Attributes the source. |
-| `applications/Bfi/database/seeders/OdsParser.php` | Create | A small `.ods` reader. Unzips the file and reads `content.xml`. Kept separate from the seeders so it is unit-testable. |
-| `applications/Bfi/src/Domain/Film.php`, `Release.php`, `Person.php`, `Credit.php`, `Distributor.php` | Create | Entities. Non-nullable throughout. A partial release date is a value with a precision, not a nullable date. |
-| `applications/Bfi/src/Filament/Resources/FilmResource.php`, `ReleaseResource.php`, `PersonResource.php` | Create | The Application Portal surface for BFI. |
-| `applications/Bfi/src/Filament/Widgets/WeekendChartWidget.php`, `AdmissionsTrendWidget.php` | Create | The analytics dashboards. |
-| `platform/src/Application/Applications/ApplicationRegistry.php` | Modify | Add BFI's one line. This is the only Platform edit, and it is the one CUJ 11 allows. |
-| `tests/Feature/Bfi/OdsParserSkipsNonDataRowsTest.php` | Create | A fixture containing the Easter egg row yields only data rows. |
-| `tests/Feature/Isolation/TenantIsolationMatrixTest.php` | Unchanged | Listed to make explicit that no edit is needed. The test reads the registry, so BFI is covered the moment its registry line lands. |
-
-**Verification for Stage 14:** The isolation matrix passes with two Applications. A diff of `platform/` against its Phase 1 commit shows exactly one changed line, in the registry.
-
-### 12.15. 🧱 Verification Plan
-
-| Check | Command | Passes when |
-| --- | --- | --- |
-| Static analysis | `vendor/bin/phpstan analyse --memory-limit=2G` | Zero errors at `level: max`. Zero `@phpstan-ignore` under any `Domain/` or `Application/` namespace. |
-| Tests | `vendor/bin/pest` | Every test passes, run as the runtime roles. |
-| Arch tests | `vendor/bin/pest --testsuite=architecture` | Package isolation, foreign-key direction, forced RLS coverage, no raw transactions, and lease minting all pass. |
-| RLS coverage | `php artisan app:verify-rls` | Exit zero. |
-| Catalog | `php artisan app:verify-catalog` | Exit zero. |
-| Migrations, up and down | `php artisan migrate && php artisan migrate:rollback && php artisan migrate` | All three succeed as `role_migrator`, and the schema dump after the third matches the dump after the first. |
-| Readiness | `php artisan app:health` | Every readiness check passes. |
-| CUJ 1 to 12 | The named tests in Stages 2 to 13 | Each journey's "Then" clauses are asserted by at least one test. |
-| G7, zero Platform diff | `git diff --stat <phase-1-commit> -- platform/` after Stage 14 | One changed line, in `ApplicationRegistry.php`. |
+Rollout has no feature flags, because nothing is deployed. Migrations are forward-only in Laravel Rust, so the up-and-down test of the PHP design is replaced. `laravel migrate:fresh` from an empty database must succeed as `role_migrator`, and `drop_all()` must leave no table behind in any schema.
 
 --------------------------------------------------------------------------------
 
-### 12.16. 📚 Additional Resources
+## 13. 🧱 Detailed Implementation Plan
 
-* `CONTEXT.md` at the repository root. The domain glossary.
-* `build/egm_artefacts/concepts_brief.md`. The brainstorm brief this design was drafted from.
-* `build/egm_artefacts/adhd_exploration.md`. The divergent exploration.
-* [Wayfinder map S-334](https://linear.app/s-a-c/issue/S-334) and its child tickets on Linear, project `P-S-9`.
+The plan is ordered by dependency. Each stage's files depend only on earlier stages. Paths are relative to `main/`, the worktree root. Signatures are given as Rust-shaped pseudocode. Tests that need an application live under the binary that serves them, because `#[laravel::test]` boots that binary's `app` crate.
+
+### 13.1. 🧱 Stage 1: Skeleton and toolchain
+
+Creates the workspace, the two binaries, the five library crates, and the settings that every later stage is measured against.
+
+| File | Kind | What and why |
+| --- | --- | --- |
+| `Cargo.toml` | new | Workspace root. Members are the two binaries, the five crates, and later Application crates. `resolver = "3"`. `[workspace.lints.clippy] all = "deny"`. `laravel-rust` is a workspace dependency. Binaries enable `database-postgres`, `reverb`, and `s3`. Library crates depend on it with `default-features = false, features = ["database"]`, so no crate forces `inertia` on another |
+| `rust-toolchain.toml` | new | Pins the installed `1.100.1`. Every crate uses edition `2024` |
+| `crates/kernel/Cargo.toml` | new | Depends on `uuid` with the `v7` feature, and on `serde`. No workspace crate and no framework crate. Its dependency list is the proof |
+| `crates/platform-contracts/Cargo.toml` | new | Depends on `kernel` only |
+| `crates/platform/Cargo.toml`, `crates/platform/build.rs` | new | Depends on `kernel`, `platform-contracts`, and `laravel-rust` with `database`. `build.rs` re-runs when `database/migrations` changes |
+| `crates/app-chinook/Cargo.toml`, `crates/app-chinook/build.rs` | new | Depends on `kernel`, `platform-contracts`, and `platform`. No edge to `app-bfi`. Cargo enforces G7 from this file |
+| `crates/app-bfi/Cargo.toml`, `crates/app-bfi/build.rs` | new | The same, mirrored. Created as an empty crate so the registry and the isolation matrix have two Applications in Stage 1 |
+| `apps/platform/Cargo.toml`, `apps/tenant/Cargo.toml` | new | Binary crates. Each keeps `[lib] name = "app"`, which `#[laravel::test]` and attribute discovery expect. Each sets `mimalloc` as the global allocator |
+| `crates/app-chinook/clippy.toml`, `crates/app-bfi/clippy.toml` | new | `disallowed-methods` for `laravel::db::transaction`, `laravel::db::connection`, and `laravel::db::table`. The reason string names CUJ 6 |
+| `package.json`, `bunfig.toml` | new | The Bun workspace root. Its members are `apps/*` and `packages/*`. `bunfig.toml` sets `linker = "hoisted"`, because Bun 1.4 installs isolated by default and an Application crate's pages must resolve React from above. The spike of 2026-12-02 set this |
+| `packages/portal-ui/package.json`, `packages/portal-ui/tokens/{platform,tenant-admin,application}.css` | new | A Bun workspace package that both binaries' Vite apps import. Three token files from Hallmark's scaffold, one per portal |
+| `scripts/roles.sql` | new | Idempotent role bootstrap, run once by hand as the Postgres.app superuser before any migration. Creates `role_migrator`, `role_platform`, `role_tenant`, `role_impersonator`, and `role_auth_bootstrap`. Sets `NOBYPASSRLS` on the four runtime roles and the per-role timeouts. Not a migration, because a migration runs as `role_migrator` and cannot create roles |
+| `scripts/schemas.sql` | new | Creates schemas `platform`, `chinook`, `bfi`. Grants `CREATE` to `role_migrator` in each and `USAGE` to the runtime roles. Kept apart from Application migrations, so an Application's migrations assume their schema exists |
+| `apps/platform/.env.example`, `apps/tenant/.env.example` | new | Port `5445`. A block per connection: `DB_PLATFORM_*`, `DB_TENANT_*`, `DB_IMPERSONATOR_*`, `DB_AUTH_*`, `DB_CACHE_*`, `DB_MIGRATOR_*`. One `APP_KEY` per binary. `IMPERSONATION_KEY` in both. `FILESYSTEM_DISK=local` for Phase 1a |
+| `.gitignore` | new | Ignores `/target`, `node_modules`, `.video_agent/`, and `build/` except `build/egm_artefacts/`. The design artefacts there are tracked as the record of how the design was reached |
+
+One operator step belongs here too. Two Herd sites are linked to `apps/platform` and `apps/tenant`. The site names in "Two binaries and their guards" are set at this point. Each binary calls `trust_proxies(["127.0.0.1", "::1"])` in `with_middleware`, because Herd proxies the site over loopback. This step comes before any portal page runs, because a page on plain `http://` has no secure-context APIs. On this machine Caddy is the TLS edge for both sites. Its README requires `herd-caddy-reapply --reapply-live` after every `herd restart`. Each reapply replaces Herd's config directory, so the Caddy site list must be regenerated and the Caddy container restarted after it. The reapply must carry the forwarded-scheme patch of the tool, dated 2026-12-03, or the guest redirect says `http` even with `trust_proxies`.
+
+**Verification for Stage 1:** `cargo build --workspace` succeeds. `cargo clippy --workspace --all-targets -- -D warnings` passes. `cargo test --workspace` runs zero tests and exits zero. A planted `laravel::db::transaction` call in `crates/app-chinook` fails clippy and prints the reason string.
+
+### 13.2. 🧱 Stage 2: Database roles and the lease runner
+
+The security foundation. Everything after this depends on a lease being the only way to reach the database.
+
+| File | Kind | What and why |
+| --- | --- | --- |
+| `apps/tenant/src/config/database.rs` | new | Connections `pgsql_tenant`, `pgsql_impersonator`, `pgsql_auth`, `pgsql_cache`, and `pgsql_migrator`. Each names its role's credentials. `pgsql_migrator` initializes with `SET search_path TO public, platform, chinook, bfi`, so `drop_all()` reaches every schema. `pgsql_cache` is a separate pool with no transaction wrapper |
+| `apps/platform/src/config/database.rs` | new | Connections `pgsql_platform`, `pgsql_auth`, and `pgsql_cache` |
+| `crates/platform/src/tenancy/lease/scope.rs` | new | `Scope`: the `TenantId`, the `ActorId`, and an optional `ApplicationId` that a lease binds |
+| `crates/platform/src/tenancy/lease/read_lease.rs` | new | `ReadLease<TApp>`. Holds the scope and the write capability it does not have. Constructed only by the runner |
+| `crates/platform/src/tenancy/lease/write_lease.rs` | new | `WriteLease<TApp>`. The same shape, plus `LeaseId` and the write capability that ports such as `AssetStore::store` require. A separate type, so a read path cannot be handed to a command handler |
+| `crates/platform/src/tenancy/lease/tenant_scope_lease.rs` | new | For the Tenant Admin Portal. Carries a Tenant and an Actor with no Application |
+| `crates/platform/src/tenancy/lease/runner.rs` | new | The single entry point. `LeaseRunner::read`, `::write`, and `::tenant_scope` open the transaction on `pgsql_tenant`, run the first statements, call the closure, and commit. Any error maps to `Result::Err` |
+| `crates/platform/src/tenancy/lease/hygiene.rs` | new | Measures each lease and logs a warning above 50 ms, with the role and the portal |
+| `crates/platform/src/tenancy/platform_scope.rs` | new | For the Platform Portal. Opens no tenant transaction and sets no tenant setting, because the platform connection's grants are the scope. Gives Platform code a symmetric entry point |
+| `crates/platform/src/tenancy/macros.rs` | new | `tenant_table!` and `platform_table!`. Emit the two keys, `uuid_extract_version` check, `tenant_id`, composite foreign keys, `ENABLE` and `FORCE ROW LEVEL SECURITY`, the policy, and the grants, as raw SQL. The only place that spells a key or a policy |
+| `crates/platform/database/migrations/0_platform_0001_create_enter_scope_functions.rs` | new | `SECURITY DEFINER` functions `platform.enter_tenant_scope(tenant bigint, application text, actor uuid)` and `platform.current_tenant()`. The first writes each setting with `set_config(..., true)`. The second is `STABLE`, reads `current_setting('app.tenant_id', true)`, and raises an exception naming the setting when it is empty. `search_path` is pinned. `EXECUTE` is granted to `role_tenant` only |
+| `apps/tenant/src/testing.rs` | new | `test_app()`. First version: the framework's `refresh_database()` for the migrator connection, and the runtime-role connections built as ordinary connections on the leased slot database |
+| `apps/tenant/tests/tenancy/missing_context_fails_loud.rs` | new | CUJ 6. Connects as `role_tenant`, opens no lease, queries a tenant table, and asserts an error naming `app.tenant_id` |
+
+**Verification for Stage 2:** As `role_tenant` without a lease, a `SELECT` on a tenant table raises an error. Within a `ReadLease` the same query succeeds and `current_setting('app.tenant_id')` equals the lease's Tenant. After the lease closes, the setting is empty on the same connection. All three are asserted in `missing_context_fails_loud`. A `ReadLease` rejects a write with a PostgreSQL error.
+
+### 13.3. 🧱 Stage 3: Identity and Dual-Key
+
+| File | Kind | What and why |
+| --- | --- | --- |
+| `crates/kernel/src/ids/uuid7.rs` | new | `Uuid7`, a newtype over a checked v7 UUID string. Its constructor rejects any other version |
+| `crates/kernel/src/ids/{tenant_id,application_id,actor_id,lease_id}.rs` | new | Typed identifiers, each wrapping a `Uuid7`. Distinct types, so a `TenantId` cannot be passed where an `ApplicationId` is expected |
+| `crates/platform/src/models/{identity,tenant,tenant_membership,platform_operator,tenant_epoch}.rs` | new | One file per model, holding the model, its factory, and its policy, as the framework's convention asks. `#[key]` sits on `id`. `uuid` is `#[default]`, so the database default fills it when a seeder leaves it out |
+| `crates/platform/database/migrations/0_platform_0002_create_identity.rs` | new | `platform.identities`, `platform.platform_operators`, `platform.tenants`, `platform.tenant_memberships`, `platform.tenant_epochs`, written with `platform_table!`. `tenant_epochs.tenant_epoch` is `BIGINT NOT NULL DEFAULT 1` |
+| `crates/platform/database/migrations/0_platform_0003_create_epoch_triggers.rs` | new | Triggers on `tenant_epochs` and `tenant_memberships` that increment the counter and run `NOTIFY`. They fire inside the writing transaction, so a rollback does not increment |
+| `crates/platform/database/migrations/0_platform_0004_grant_auth_bootstrap.rs` | new | `SELECT` on the identity columns of the four key tables for `role_auth_bootstrap`, and nothing else |
+| `crates/platform/database/migrations/0_platform_0005_create_framework_tables.rs` | new | Session, queue, failed-job, and cache tables with the per-binary prefixes. `role_platform` receives DML on the `platform_*` ones and `role_tenant` on the `tenant_*` ones |
+| `apps/tenant/tests/identity/dual_key.rs` | new | A model created through the framework yields a `uuid` that `uuid_extract_version` reports as 7. A row inserted with a v4 `uuid` by raw SQL fails the check constraint. A row inserted with an explicit `id` fails, because the identity column is `GENERATED ALWAYS` |
+| `apps/tenant/tests/identity/epoch_trigger.rs` | new | An Entitlement change increments `tenant_epoch` by one. A membership role change increments that row's `principal_epoch` and no other. A rolled-back change increments nothing |
+
+**Verification for Stage 3:** `dual_key` and `epoch_trigger` pass as `role_tenant` and `role_platform`.
+
+### 13.4. 🧱 Stage 4: Subscriptions, Entitlements, and the Application catalog
+
+| File | Kind | What and why |
+| --- | --- | --- |
+| `crates/platform/src/domain/subscriptions/{plan,subscription,entitlement,subscription_state,entitlement_ledger_entry,change_entitlement}.rs` | new | The entities. `Entitlement` holds a `TenantId`, an `ApplicationId`, and a validity range whose upper bound may be open. The open bound is a value, not a `None`. `ChangeEntitlement` requires a reason code |
+| `crates/platform/src/application/subscriptions/change_entitlement_handler.rs` | new | Requires a `PlatformScope`. Writes the ledger entry and the Entitlement range in one transaction on the platform connection |
+| `crates/platform-contracts/src/billing_gateway.rs`, `crates/platform/src/application/subscriptions/internal_billing_gateway.rs` | new | The port, one method `synchronise(TenantId)`, and its single v1 implementation. It reads the ledger and returns it unchanged. It exists so the port has a concrete class |
+| `crates/platform/database/migrations/0_platform_0006_create_subscriptions.rs` | new | `platform.plans`, `plan_applications`, `subscriptions`, `subscription_state_transitions`, `entitlements`, `entitlement_ledger`. `validity` is `tstzrange NOT NULL`. An exclusion constraint with `btree_gist` on `(tenant_id, application_id, validity)` prevents two open Entitlements for one pair. Both are raw SQL. The ledger has an `INSERT`-only grant and a trigger that rejects the other two statements |
+| `crates/platform/database/migrations/0_platform_0007_create_entitlement_is_open.rs` | new | `STABLE SECURITY DEFINER` function `platform.entitlement_is_open(tenant bigint, application text)`. Reads `platform.entitlements` for a row whose `validity @> now()`. `EXECUTE` is granted to `role_tenant` and `role_impersonator` |
+| `crates/platform/database/migrations/0_platform_0008_create_applications.rs` | new | `platform.applications` with `id`, `uuid`, `slug`, `schema_name`, and `storage_prefix`. A unique constraint on `slug`. An Application's own migration inserts its row |
+| `crates/platform/src/application/applications/catalog.rs` | new | `ApplicationCatalog`, which reads `platform.applications`. The platform binary lists Applications from this table and links no Application crate |
+| `crates/platform/src/console/catalog_verify.rs` | new | `catalog:verify`. Compares the catalog table with the registry and exits non-zero on any difference in slug or `uuid` |
+| `apps/platform/src/http/handlers/{plans,subscriptions,tenants}.rs` | new | Platform Portal handlers, following the resource-oriented convention `index`, `show`, `create`, `store`, `edit`, `update`. `subscriptions` holds the action that disables an Application for a Tenant, which calls `change_entitlement_handler` |
+| `apps/platform/resources/js/pages/{Plans,Subscriptions,Tenants}/*.tsx` | new | The Platform Portal pages over the portal kit |
+| `apps/platform/tests/subscriptions/entitlement_lifecycle.rs` | new | CUJ 1, platform side. Disabling writes one ledger entry, increments `tenant_epoch`, and leaves Application row counts unchanged |
+| `apps/platform/tests/subscriptions/exclusion_constraint.rs` | new | A second open Entitlement for the same Tenant and Application fails at insert |
+| `apps/platform/tests/subscriptions/ledger_append_only.rs` | new | An `UPDATE` or a `DELETE` on the ledger raises an error as `role_platform` |
+
+**Verification for Stage 4:** The three tests pass. `catalog:verify` exits zero after seeding and non-zero after a deliberate registry edit.
+
+### 13.5. 🧱 Stage 5: Application Contract, impersonation, and the policy function
+
+The Platform-side pieces that every Application depends on. No Application tables exist yet.
+
+| File | Kind | What and why |
+| --- | --- | --- |
+| `crates/platform-contracts/src/application_marker.rs` | new | `ApplicationMarker`, implemented once per Application for a unit type such as `Chinook`. It carries `SLUG`, `SCHEMA`, and the manifest `UUID` as constants. `EntitledLease<TApp>` is generic over it |
+| `crates/platform-contracts/src/application_contract.rs` | new | The trait an Application implements. `manifest()` and `contribution()`. No method receives a request, a router, or a connection |
+| `crates/platform-contracts/src/application_manifest.rs` | new | The hard-coded UUIDv7, slug, schema name, storage prefix, permission prefix, and migration path |
+| `crates/platform-contracts/src/portal_contribution.rs` | new | Lists the Application's `routes` function, its navigation items, the root of its Inertia pages, and its reference tables. The Platform applies these itself. No method receives a panel or a connection |
+| `crates/platform-contracts/src/{hooks,asset_store}.rs` | new | The `EnableTenant` and `PurgeTenant` hooks, with default no-op methods. `AssetStore`, whose `store` takes `&WriteLease<TApp>` and whose `preview_url` takes any lease |
+| `crates/platform/src/portal/contribution.rs` | new | The one place contributions reach a router. Loops over the registry and calls each `routes` function |
+| `crates/platform/src/application/applications/registry.rs` | new | The in-memory list of installed Applications, one line each. It lives in `apps/tenant/src/app.rs`, and it is the one line CUJ 11 allows |
+| `crates/platform/database/migrations/0_platform_0009_create_impersonation.rs` | new | `platform.impersonation_grants` with `operator_id`, `tenant_id`, an array of `application_id`, `reason_code`, and `expires_at NOT NULL`. A revoked grant is a row in `platform.impersonation_revocations`, not a nullable column. Function `platform.impersonation_allows(grant bigint, tenant bigint, application text)` checks expiry against `now()` |
+| `crates/platform/database/migrations/0_platform_0010_create_application_rows_visible.rs` | new | `STABLE SECURITY DEFINER` function `platform.application_rows_visible(application text)`. It ORs the Tenant clause with the impersonation clause. `search_path` is pinned. `EXECUTE` is granted to `role_tenant` and `role_impersonator`. It is the only function an Application policy calls |
+| `crates/platform/database/migrations/0_platform_0011_create_assert_application_isolated.rs` | new | The schema guard, `platform.assert_application_isolated(schema text, reference_tables text[])`. One aggregated error lists every unmet condition by table |
+| `crates/platform/database/migrations/0_platform_0012_grant_impersonator.rs` | new | `SELECT` on Application tables and on `impersonation_grants` for `role_impersonator`, and no write grant of any kind. It runs after Stage 6 creates the Application tables, which the migration ordering covers |
+| `crates/platform/src/tenancy/impersonation/handoff_token.rs` | new | Signs and verifies the cross-binary token with `IMPERSONATION_KEY`. It names the grant, the Operator, the Tenant, the Applications, and an expiry no later than the grant's own |
+| `apps/platform/src/http/handlers/support/start_support_session.rs` | new | Mints a grant valid for at most thirty minutes and returns the tenant-site URL that carries the handoff token. Requires a `PlatformScope` |
+| `apps/platform/resources/js/pages/Support/StartSupportSession.tsx` | new | The page an Operator uses to open a support session |
+| `crates/platform/src/tenancy/impersonation/support_middleware.rs` | new | On the tenant binary. Verifies the handoff token, then opens a `ReadLease` on `pgsql_impersonator` with `app.impersonation_grant_id` set |
+| `apps/tenant/tests/impersonation/grant_is_time_bounded.rs` | new | A grant reads rows before `expires_at` and none after |
+
+**Verification for Stage 5:** `grant_is_time_bounded` passes once Stage 6 supplies Application tables to read. Before that, the migrations run and the functions exist.
+
+### 13.6. 🧱 Stage 6: Chinook schema, RLS, the schema guard, and isolation tests
+
+Chinook's tables, the policy on each, and the tests that prove isolation. The isolation tests are generated from the registry, so the same files cover BFI when it arrives.
+
+| File | Kind | What and why |
+| --- | --- | --- |
+| `crates/app-chinook/src/{lib.rs,chinook.rs,chinook_application.rs,chinook_service_provider.rs}` | new | The marker type, the `ApplicationContract` implementation with a constant manifest UUID, and the `ServiceProvider` that calls `config.discover`, `app.discover`, and registers its migrations. Slug `chinook`, schema `chinook` |
+| `crates/app-chinook/database/migrations/0_chinook_0001_create_reference_tables.rs` | new | `chinook.genres` and `chinook.media_types`. Shared reference: no `tenant_id`, readable by `role_tenant`, writable by `role_platform`. Ends with a call to the schema guard |
+| `crates/app-chinook/database/migrations/0_chinook_0002_create_catalogue.rs` | new | `chinook.artists`, `albums`, `tracks`, `playlists`, `playlist_tracks`, `track_composers`, each from `tenant_table!`. `bytes` and `unit_price` are `BIGINT` minor units with a currency code, not `NUMERIC`. Ends with a call to the schema guard |
+| `crates/app-chinook/database/migrations/0_chinook_0003_create_customers_and_invoices.rs` | new | `chinook.customers`, `customer_companies`, `customer_faxes`, `customer_regions`, `employees`, `employee_reporting_lines`, `invoices`, `invoice_billing_regions`, `invoice_lines`. The fact tables hold what the source stored as `NULL`. Ends with a call to the schema guard |
+| `crates/app-chinook/database/migrations/0_chinook_0004_insert_catalog_row.rs` | new | Inserts the Application's row into `platform.applications`. Its only `platform.*` write, and it is an insert of its own row |
+| `crates/app-chinook/database/migrations/0_chinook_0005_seed_for_matrix.rs` | new | Creates two seed Tenants and assigns each a copy of the catalogue. The isolation matrix then has real rows in two Tenants from the first run. The full Chinook import is Stage 12 |
+| `crates/platform/src/console/rls_verify.rs` | new | `rls:verify`. Runs the schema guard for every Application schema and exits non-zero on any gap. Also run at boot by the readiness check |
+| `apps/tenant/tests/architecture/crate_isolation.rs` | new | Reads `cargo metadata`. Asserts that no Application crate depends on another, and that `apps/platform` depends on no Application crate |
+| `apps/tenant/tests/architecture/foreign_keys_point_inward.rs` | new | Queries `pg_constraint`. Asserts every foreign key from an Application schema resolves to the same schema or to `platform`, and none from `platform` resolves to an Application schema |
+| `apps/tenant/tests/architecture/no_nullable_column.rs` | new | Queries `information_schema.columns`. Asserts no column in any schema is nullable |
+| `apps/tenant/tests/architecture/every_tenant_table_has_forced_rls.rs` | new | Queries `pg_class`. For every table in every Application schema, `relrowsecurity` and `relforcerowsecurity` are both true. A newly added table without a policy fails this test |
+| `apps/tenant/tests/isolation/tenant_isolation_matrix.rs` | new | Generated from the registry. For every pair of Tenants and every Application, a Tenant that holds only Application A reads zero rows of Application B. Covers CUJ 3 and CUJ 11 |
+| `apps/tenant/tests/isolation/revocation_blocks_at_database.rs` | new | Closes an Entitlement, then runs a `SELECT` in a fresh lease. Asserts zero rows and that `entitlement_is_open` returned false, so the result is explained rather than mysterious |
+| `apps/tenant/tests/isolation/entitlement_check_evaluates_once.rs` | new | The measurement half of the PG spike. Captures `EXPLAIN (ANALYZE, BUFFERS)` for a join across two large Chinook tables and asserts the Entitlement function appears as an InitPlan, not once per row |
+| `apps/tenant/tests/isolation/impersonation.rs` | new | A grant scoped to one Tenant and one Application reads that Application's rows, cannot read another Application's, cannot write, and stops working after `expires_at` |
+
+**Verification for Stage 6:** The isolation matrix passes for two Tenants and two Applications. The four architecture tests pass. `entitlement_check_evaluates_once` passes, or it names the per-row evaluation and the projection swap in the RLS section is triggered.
+
+### 13.7. 🧱 Stage 7: RBAC and the `EntitledLease`
+
+| File | Kind | What and why |
+| --- | --- | --- |
+| `crates/platform/database/migrations/0_platform_0013_create_rbac.rs` | new | `platform.roles`, `permissions`, `platform_role_assignments`, `tenant_role_assignments`, `tenant_application_role_assignments`. Every column `NOT NULL`. `tenant_application_role_assignments.application_id` is `NOT NULL`, which is the difference from a nullable scope column. `platform.job_outcomes` is created here too, writable by `role_tenant` |
+| `crates/platform/src/domain/access/{role,permission,access_scope}.rs` | new | `AccessScope` is a closed enum: `platform`, `tenant`, `tenant_application`. `Permission` carries an Application prefix, so `chinook.album.edit` and `bfi.film.edit` are distinct |
+| `crates/platform/src/domain/access/grant_validator.rs` | new | The "thymic" check. Given the grantor's assignments and a proposed assignment, returns `Result`. It rejects any assignment whose scope exceeds the grantor's, and any that attaches a `platform` permission to a tenant-scoped role. Makes CUJ 10 true |
+| `crates/platform/src/application/access/assign_role.rs` | new | Requires a `TenantScopeLease` or a `PlatformScope` according to the scope being granted. Calls `grant_validator` before writing |
+| `crates/platform/src/application/access/permission_resolver.rs` | new | The one evaluator. Given a membership and an Application, returns the set of effective permissions. Reads the assignment tables on every call and holds no cache handle |
+| `crates/platform/src/tenancy/entitlement/entitled_lease.rs` | new | `EntitledLease<TApp>`. `pub` type, `pub(crate)` constructor. Wraps a `WriteLease<TApp>` or a `ReadLease<TApp>`, the Tenant, the Application, the Actor, and the resolved permissions. Two `compile_fail` doctests in this file prove the seal |
+| `crates/platform/src/tenancy/entitlement/entitlement_gate.rs` | new | The only code that builds an `EntitledLease`. `within_lease(scope, probe, open, f)`. Opens the lease, calls `entitlement_is_open`, and returns `Err(EntitlementDenied)` without running `f` when it is not |
+| `crates/platform/src/tenancy/entitlement/entitlement_denied.rs` | new | The typed error. Carries the Tenant, the Application, and a correlation identifier, so a refusal can be traced |
+| `crates/platform/src/http/middleware/entitlement_middleware.rs` | new | Runs the Entitlement check before any Application handler. A denial renders the explicit not-entitled page from CUJ 2, never an empty table or a 404 |
+| `crates/platform/src/http/middleware/records_refusal.rs` | new | Writes a refusal record with the request's structured context. Called from the middleware, the policy, and the epoch middleware, so all three leave the same shape of evidence |
+| `apps/tenant/src/http/handlers/admin/{members,roles}.rs`, `apps/tenant/resources/js/pages/Admin/{Members,Roles}/*.tsx` | new | Tenant Admin Portal pages for memberships and roles. The role form calls `assign_role` |
+| `apps/tenant/tests/access/grant_validator.rs` | new | CUJ 10, grant side. A Tenant Administrator cannot create a `platform`-scoped assignment or attach a `platform` permission to a tenant role |
+| `apps/tenant/tests/access/per_application_roles.rs` | new | CUJ 9. A Member who is `CatalogEditor` in Chinook and `Viewer` in BFI can edit a Chinook album and cannot edit a BFI film |
+| `apps/tenant/tests/access/gate_denies_without_entitlement.rs` | new | `within_lease` returns `Err(EntitlementDenied)` for an unentitled Tenant and never runs the closure |
+| `apps/platform/tests/access/tenant_admin_cannot_reach_platform.rs` | new | CUJ 10, cookie side. A request to `/platform/tenants` with a session cookie minted by the tenant binary is treated as a guest |
+
+**Verification for Stage 7:** The five tests pass. The two `compile_fail` doctests fail to compile for the stated reason. Clippy reports no `disallowed-methods` violation.
+
+### 13.8. 🧱 Stage 8: The kernel crate
+
+What Rust lacks and nothing more. The type-inference gate of the PHP design is gone, because the compiler now enforces what a static-analysis rule used to check.
+
+| File | Kind | What and why |
+| --- | --- | --- |
+| `crates/kernel/src/lib.rs` | new | Re-exports `Validation`, `NonEmptyVec`, and the identifiers. No `extern crate laravel` |
+| `crates/kernel/src/validation.rs` | new | `Validation<E, T>`. `success`, `failure(NonEmptyVec<E>)`, `map`, `and_then`, and `zip`. `zip` accumulates errors instead of stopping at the first, which is what row and form decoding need |
+| `crates/kernel/src/non_empty_vec.rs` | new | `NonEmptyVec<T>`. Constructible only through `try_from(Vec<T>)` or `of(head, tail)`, so the type carries its own guarantee |
+| `crates/kernel/tests/validation_laws.rs` | new | Identity and associativity for `Validation`. `zip` of two failures holds both error lists, in order |
+| `crates/kernel/tests/non_empty_vec.rs` | new | The empty vector is rejected. The head is always present. Iteration and `FromIterator` collect into a `Result` |
+
+**Verification for Stage 8:** Both test files pass. `cargo tree -p kernel` lists no workspace crate and no framework crate.
+
+### 13.9. 🧱 Stage 9: Null-boundary decoders
+
+| File | Kind | What and why |
+| --- | --- | --- |
+| `crates/platform/src/infrastructure/decoding/row_decoder.rs` | new | The `RowDecoder` trait. Turns a model row and its fact-table rows into a `Validation` of a Domain entity. A missing or mistyped field is an accumulated error, never a blank value |
+| `crates/platform/src/infrastructure/decoding/form_decoder.rs` | new | The `FormDecoder` trait. Turns a typed input into a `Validation` of a command, after the framework's rules have run. An empty input becomes a typed error or an absent optional field |
+| `crates/platform/src/infrastructure/decoding/validation_error.rs` | new | The error type. Carries a field name and a reason. The handler maps it to an error bag entry by field name |
+| `crates/app-chinook/src/infrastructure/decoding/{album_row,track_row,invoice_row,album_form,track_form}.rs` | new | One decoder per aggregate root and per form. Child entities are decoded by their own decoder and composed through `Validation::zip` |
+| `apps/tenant/tests/decoding/row_decoder.rs` | new | A row with a missing field yields `failure` naming the field. It never yields a blank field on the entity |
+| `apps/tenant/tests/decoding/form_decoder.rs` | new | An empty form input yields a typed error or an absent optional field, never a blank value in the resulting command |
+
+**Verification for Stage 9:** Both tests pass. No Domain struct in any Application crate has a field that means "not filled in".
+
+### 13.10. 🧱 Stage 10: The two portals and the epoch binding
+
+| File | Kind | What and why |
+| --- | --- | --- |
+| `apps/platform/src/{main.rs,app.rs,routes/web.rs,http/middleware/handle_inertia_requests.rs}` | new | The platform binary. Its one session guard over `PlatformOperator`, its `APP_KEY`, its provider list, and the `web` middleware stack with Inertia appended |
+| `apps/platform/resources/js/{layouts/platform.tsx,pages/Login/index.tsx,pages/Dashboard/index.tsx}` | new | The Platform Portal shell and its first pages, over the `platform` token file |
+| `apps/tenant/src/{main.rs,app.rs}` | new | The tenant binary. Its one session guard over `Identity`. `with_providers` lists the registry: `ChinookServiceProvider`, `BfiServiceProvider`, one line each. This is the only file outside an Application crate that names it |
+| `apps/tenant/src/routes/{web.rs,application.rs,support.rs,channels.rs}` | new | `web` holds `/`, the login hub, and the two portals' shared middleware. `application` calls `apply_contributions` so each Application's `routes` function runs. `support` holds the read-only impersonation routes. `channels` authorises the epoch channel |
+| `apps/tenant/src/http/middleware/{resolve_tenant.rs,epoch_middleware.rs,attach_request_context.rs}` | new | `resolve_tenant` reads `{tenant}` and stores the `TenantId` in `laravel::context`. `epoch_middleware` verifies `X-SaaSamples-Epoch` before any handler, reading it as `x-saasamples-epoch` because header names arrive lower-cased. `attach_request_context` adds the structured context to the tracing span |
+| `apps/tenant/src/http/handlers/epoch/{status.rs,reconnect.rs}` | new | The poll endpoint and the Reconnect endpoint. Both are exempt from the drift check. Neither writes Tenant data |
+| `apps/tenant/resources/js/{layouts/tenant-admin.tsx,layouts/application.tsx,pages/LoginHub/index.tsx,app.tsx}` | new | The two tenant portals' shells over their token files, the `/` login hub, and `createInertiaApp` with the resolver that globs every crate's pages folder |
+| `crates/platform/src/tenancy/epoch/{epoch_token.rs,epoch_guard.rs}` | new | `EpochToken::sign(tenant, portal, actor, tenant_epoch, principal_epoch)` and `verify`. `EpochGuard` compares a token with the live values and returns `Proceed`, `Replay`, or `Drift` |
+| `crates/platform/src/http/{epoch_drift_response.rs,not_entitled_page.rs,disabled_application_page.rs}` | new | The `409` JSON body with no `X-Inertia-Location`. The explicit page from CUJ 2, which names the Application and is not a 404. The page read-only visits are sent to on a mismatch |
+| `packages/portal-ui/src/{DataTable,SortHeader,Form,FormField,ErrorAnnouncer,Dialog,RevocationDialog,PortalLayout,PanelSwitcher,Notifier}.tsx` | new | The portal kit from the table in "The portal kit". `RevocationDialog` is the block-and-preserve modal, with Reconnect and Leave |
+| `packages/portal-ui/src/epoch/{useEpoch.ts,pollWithJitter.ts,epochInterceptor.ts}` | new | The client half. Attaches the token to every Inertia request. Compares the epochs on each response and resets the timer. In Phase 1b `useEpoch.ts` also calls the poll on the three event triggers. It cancels the router's `httpException` event and opens `RevocationDialog` on a `409` whose body says `epoch_drift` |
+| `apps/tenant/tests/epoch/replayed_token_is_rejected.rs` | new | CUJ 4, server side. A token signed at an old epoch is rejected with `409` before any Chinook query. Asserted through the `db::listen` log, which contains no `chinook` table |
+| `apps/tenant/tests/epoch/reconnect_resigns.rs` | new | After a Reconnect, the next request with the new token succeeds |
+| `apps/tenant/tests/epoch/cross_tenant_replay_is_rejected.rs` | new | A token signed for Tenant A sent in a session for Tenant B is rejected |
+| `apps/tenant/tests/portal/login_hub.rs`, `apps/platform/tests/portal/login.rs` | new | A Member of two Tenants sees both on the hub. An Operator signs in on the platform site. A Member cannot |
+
+**Verification for Stage 10:** The five tests pass. The spike "Laravel Rust Portals and Epoch" ran on 2026-12-02 and settled the client half. A `409` raises `httpException`, not `error`, and opens the modal without a reload. A reconnect keeps the form state.
+
+### 13.11. 🧱 Stage 11: Chinook Domain, Inertia surface, and the queue envelope
+
+| File | Kind | What and why |
+| --- | --- | --- |
+| `crates/app-chinook/src/domain/{album,track,artist,playlist,customer,invoice,invoice_line}.rs` | new | The entities. Every field is a value, an `Option<T>` that means a fact is absent, or a fact-table type. Each carries its `Uuid7`, so it is fully identified before persistence. `Invoice` holds a `NonEmptyVec<InvoiceLine>`, so an invoice with no lines is unrepresentable |
+| `crates/app-chinook/src/domain/money.rs` | new | Minor units as `BIGINT` plus a currency code. Replaces `NUMERIC(10,2)` |
+| `crates/app-chinook/src/models/*.rs` | new | One file per model, each holding its factory and its `#[policy]` block. Policies call `PermissionResolver` for the Application |
+| `crates/app-chinook/src/catalogue/{create_album,update_album,create_track,list_albums,list_tracks}.rs` | new | Command and query handlers. Each takes an `EntitledLease<Chinook>` as its first parameter |
+| `crates/app-chinook/src/invoicing/create_invoice.rs` | new | Writes the invoice and its lines in one `WriteLease` |
+| `crates/app-chinook/src/preview/issue_preview_url.rs` | new | Mints a short-lived audio preview URL through `AssetStore::preview_url`. In Phase 1a the store is the local disk |
+| `crates/app-chinook/resources/js/pages/Chinook/**/*.tsx`, `crates/app-chinook/resources/js/widgets/CatalogueOverview.tsx` | new | The Application Portal pages for albums, tracks, artists, playlists, customers, and invoices, and the dashboard widget. One folder per aggregate, `Index`, `Show`, and `Edit` in each. All sit inside the crate, and the tenant resolver finds them |
+| `crates/app-chinook/src/chinook_permissions.rs`, `crates/app-chinook/database/migrations/0_chinook_0006_seed_permissions.rs` | new | The Application's permission list, prefixed `chinook.`. Its migration inserts the catalog into `platform.permissions`, on its own prefixed rows only |
+| `crates/platform/src/tenancy/jobs/carries_tenant_context.rs` | new | The trait every tenant-scoped job implements. Supplies `tenant_uuid`, `application_slug`, `actor_uuid`, and both epochs at enqueue time |
+| `crates/platform/src/tenancy/jobs/restore_tenant_context.rs` | new | `#[laravel::queue::middleware]`. Opens a lease and checks the Entitlement before `next`. On revocation it writes the `platform.job_outcomes` row and calls `attempt.delete()` |
+| `crates/platform/src/tenancy/jobs/job_outcome.rs` | new | The terminal outcome enum. `EntitlementRevoked` carries the Tenant and the reason |
+| `crates/app-chinook/src/catalogue/export_catalogue_job.rs` | new | Implements `CarriesTenantContext`. The large export used by CUJ 5 |
+| `crates/app-chinook/src/catalogue/export_catalogue_workflow.rs` | new | `#[workflow]`. The same export as checkpointed steps, each opening its own lease |
+| `crates/platform/src/tenancy/lease/table_query.rs` | new | The helper a list handler calls, so a table query is one call inside a `ReadLease` with an allow-listed sort key |
+| `apps/tenant/tests/chinook/create_album.rs` | new | An entitled Member with `chinook.album.create` creates an album. A Member without the permission is refused. An unentitled Tenant never reaches the handler |
+| `apps/tenant/tests/chinook/invoice_requires_lines.rs` | new | An invoice with an empty line list is rejected before the handler. `NonEmptyVec<InvoiceLine>` cannot be built empty |
+| `apps/tenant/tests/jobs/job_outliving_entitlement.rs` | new | CUJ 5. A queued job whose Entitlement was revoked writes `EntitlementRevoked`, is not retried, does not appear in `failed_jobs`, and queried no Chinook table |
+
+**Verification for Stage 11:** The three tests pass. Every Chinook handler's first parameter is an `EntitledLease<Chinook>`, which the compiler checks at every call site.
+
+### 13.12. 🧱 Stage 12: Cache, storage, Reverb, and the Chinook import
+
+Phase 1a closes at the end of this stage, except for the RustFS and Reverb rows, which are Phase 1b.
+
+| File | Kind | What and why |
+| --- | --- | --- |
+| `apps/platform/src/config/cache.rs`, `apps/tenant/src/config/cache.rs` | new | `DatabaseStore` on `pgsql_cache`, values in `public.cache` and locks in `public.cache_locks`. No `redis` feature is enabled anywhere |
+| `crates/platform/database/migrations/0_platform_0014_split_cache_tables.rs` | new | Runs `ALTER TABLE public.cache SET UNLOGGED` with `fillfactor = 70` and tuned autovacuum. Leaves `cache_locks` and every framework table logged |
+| `crates/platform/src/cache/scoped_cache_key.rs` | new | Built only from a `TenantId`, both epochs, and a purpose string. A raw string cache key cannot be built in an Application crate, because the cache handle is not reachable there |
+| `crates/platform/src/console/sweep_stale_epochs.rs` | new | A scheduled command that removes entries whose key carries an epoch older than the live one |
+| `crates/platform/src/infrastructure/assets/local_asset_store.rs` | new | Phase 1a implementation. Writes under `storage/app/media/tenants/{tenant_uuid}/{application_slug}/`, the same key shape RustFS uses |
+| `crates/platform/src/infrastructure/assets/rust_fs_asset_store.rs` | new | Phase 1b implementation. Same methods. The `media` disk sets endpoint, path-style, and public host to `https://rustfs.herd.test`, and `storage::temporary_url` uses that client |
+| `apps/tenant/src/config/filesystems.rs` | new | A `media` disk on `local` for Phase 1a. Phase 1b changes the driver to `s3` and nothing else |
+| `crates/platform/src/broadcasting/entitlement_changed.rs` | new | `#[derive(Event)]` with `#[event(broadcast(private = "tenant-epoch.{tenant_uuid}"))]`. Carries the Tenant and the new epochs. Publishing waits for commit |
+| `apps/tenant/src/routes/channels.rs` | extend | Authorises the epoch channel. Requires a live membership of that Tenant, checked on subscribe |
+| `apps/platform/src/console/listen_for_epoch_change.rs` | new | A `PgListener` worker on `tenant_epoch`. On a notification it dispatches `EntitlementChanged`, which reaches open tabs through Reverb. Created in Phase 1b |
+| `apps/tenant/package.json` | extend | Phase 1b. Raises `@inertiajs/react` to `3.11` or later and adds `@laravel/echo-react`, `laravel-echo`, and `pusher-js`, so the `epoch` prop can be `.live()` |
+| `packages/portal-ui/src/epoch/useEpoch.ts` | extend | Phase 1b. Adds the three event triggers of R11. It calls the poll when the socket reconnects, when the tab becomes visible, and when the Pusher connection leaves `connected`. It binds to `pusher.connection.bind('state_change')`. The spike of 2026-12-02 recorded the names |
+| `crates/app-chinook/database/seeders/{chinook_seeder.rs,chinook_source_parser.rs}` | new | Imports Chinook v1.4.5. Assigns every row to a seed Tenant, fills the Dual-Key columns, and splits the source's blank columns into the fact tables. Idempotent on re-run. The parser is apart from the seeder, so it is unit-testable without a database |
+| `apps/tenant/tests/cache/locks_survive_cache_loss.rs` | new | CUJ 12. Truncates `cache` and asserts a held lock in `cache_locks` is still held |
+| `apps/tenant/tests/cache/no_cached_decisions.rs` | new | `EntitlementGate` and `PermissionResolver` hold no cache handle. Asserted by constructing both without a cache and running them |
+| `apps/tenant/tests/assets/asset_key_shape.rs` | new | An asset stored for Tenant A has a key under A's prefix. `preview_url` requires an open Entitlement |
+| `apps/platform/tests/broadcasting/dispatches_after_commit.rs` | new | `EntitlementChanged` is not dispatched when the enclosing transaction rolls back |
+| `apps/tenant/tests/chinook/seed_counts.rs` | new | After the import: 347 albums, 3,503 tracks, 412 invoices, 2,240 invoice lines, 2,526 rows in `track_composers`, 7 in `employee_reporting_lines`. The counts come from the source research ticket |
+
+**Verification for Stage 12:** The five tests pass. Phase 1a is complete when they do, with RustFS and Reverb still unwired. Phase 1b is the `RustFsAssetStore` file, the `PgListener` worker, the channel route, the `package.json` row, and the `useEpoch.ts` row.
+
+### 13.13. 🧱 Stage 13: Observability, the diagnostic commands, and the pool canary
+
+| File | Kind | What and why |
+| --- | --- | --- |
+| `crates/platform/src/observability/request_context.rs` | new | `correlation_id`, `portal`, `actor_uuid`, `access_scope`, `tenant_uuid`, `application_slug`, `database_role`, and `lease_open`, stored in `laravel::context` and attached to the tracing span |
+| `crates/platform/src/observability/refusal_record.rs` | new | The refusal type written by `records_refusal`. Carries the context and the layer that refused: `policy`, `epoch_middleware`, or `entitlement_gate` |
+| `crates/platform/src/observability/explain_access.rs` | new | The logic behind `access:diagnose`. Given a Member, a Tenant, and an Application, returns each layer's verdict in order: membership, Entitlement, roles, permissions, and the RLS policy that would apply |
+| `apps/platform/src/console/{diagnose_access.rs,health.rs}` | new | `access:diagnose` prints `explain_access` as a table on the platform connection and records its own access as an audit entry. `health` runs the readiness checks |
+| `apps/tenant/src/console/health.rs` | new | The readiness check for the tenant binary |
+| `crates/platform/src/health/readiness.rs` | new | Checks five things. PostgreSQL is version 19 or later. The runtime connection's role is not the migrator. `rls:verify` passes for every schema. The media disk is writable. Reverb is reachable, from Phase 1b. It runs at boot, before the listener binds |
+| `apps/tenant/tests/aa_pool_hygiene.rs` | new | Runs first. Checks out every pooled connection of every role and asserts `current_user`, an empty `app.tenant_id`, and zero rows for a canary row of another Tenant |
+| `scripts/e2e.sh` | new | Boots both binaries against one database and runs CUJ 1, 2, 4, and 10 across them |
+| `apps/platform/tests/observability/diagnose_access.rs` | new | For a Member with a closed Entitlement, the output names the Entitlement layer and no other |
+| `apps/tenant/tests/observability/refusal_is_recorded.rs` | new | A policy denial, an epoch rejection, and a gate denial each write one `RefusalRecord` with the right layer |
+
+**Verification for Stage 13:** Both tests pass. `rls:verify` and `catalog:verify` exit zero on a sound system and non-zero after a deliberate fault. `scripts/e2e.sh` exits zero.
+
+### 13.14. 🧱 Stage 14: BFI
+
+Phase 2. Nothing in this stage touches a file outside `crates/app-bfi/` or the registry. That is the claim CUJ 11 tests.
+
+| File | Kind | What and why |
+| --- | --- | --- |
+| `crates/app-bfi/src/{lib.rs,bfi.rs,bfi_application.rs,bfi_service_provider.rs}` | new | The marker type, the `ApplicationContract` implementation with slug `bfi` and schema `bfi`, and the `ServiceProvider` |
+| `crates/app-bfi/database/migrations/0_bfi_0001_create_films.rs` | new | `bfi.films`, `distributors`, `film_titles`, `film_release_dates` with a precision column (`day`, `month`, `year`), `film_runtimes`, `film_certifications`. Dual-Key on every table. Ends with the schema guard |
+| `crates/app-bfi/database/migrations/0_bfi_0002_create_releases.rs` | new | `bfi.releases`, `weekend_charts`, `annual_admissions` |
+| `crates/app-bfi/database/migrations/0_bfi_0003_create_credits.rs` | new | `bfi.people`, `film_credits` with a role column. Sourced from Wikidata |
+| `crates/app-bfi/database/migrations/0_bfi_0004_insert_catalog_row.rs` | new | The Application's row in `platform.applications` |
+| `crates/app-bfi/database/migrations/0_bfi_0005_seed_permissions.rs` | new | The `bfi.` permission catalog |
+| `crates/app-bfi/database/seeders/{bfi_box_office_seeder.rs,bfi_yearbook_seeder.rs,bfi_credits_seeder.rs,ods_parser.rs}` | new | Parse the weekly Weekend Box Office `.ods` files and the Statistical Yearbook tables. Skip the title row and any non-data row, including the "Hello to Jason Isaacs" row. Load credits from a Wikidata extract downloaded ahead of time, with the source attributed. The parser is apart from the seeders, so it is unit-testable |
+| `crates/app-bfi/src/domain/{film,release,person,credit,distributor}.rs` | new | The entities. A partial release date is a value with a precision, not a missing date |
+| `crates/app-bfi/src/models/*.rs`, `crates/app-bfi/src/**/handlers`, `crates/app-bfi/resources/js/pages/BFI/**/*.tsx` | new | The Application Portal surface for BFI, and the weekend-chart and admissions-trend widgets |
+| `apps/tenant/src/app.rs`, `apps/tenant/Cargo.toml` | extend | BFI's one registry line and one dependency line. This is the only edit outside the crate, and it is the one CUJ 11 allows |
+| `apps/tenant/tests/bfi/ods_parser_skips_non_data_rows.rs` | new | A fixture containing the Easter egg row yields only data rows |
+| `apps/tenant/tests/isolation/tenant_isolation_matrix.rs` | unchanged | Listed to make explicit that no edit is needed. The test reads the registry, so BFI is covered the moment its registry line lands |
+
+**Verification for Stage 14:** The isolation matrix passes with two Applications. A diff of `crates/platform/` and `apps/platform/` against their Phase 1 commit is empty.
+
+### 13.15. 🧱 Verification Plan
+
+| Check | Command | Passes when |
+| --- | --- | --- |
+| Static analysis | `cargo clippy --workspace --all-targets -- -D warnings` | Zero warnings. No `disallowed-methods` hit in any Application crate |
+| Format | `cargo fmt --check` | No difference |
+| Tests | `cargo test --workspace` | Every test passes, run as the runtime roles |
+| Architecture tests | The `tests/architecture` files of `apps/tenant` | Crate isolation, foreign-key direction, no nullable column, and forced RLS coverage all pass |
+| Typestate | The two `compile_fail` doctests in `entitled_lease.rs` | Each fails to compile for the stated reason |
+| Schema guard | `laravel rls:verify` from `apps/tenant` | Exit zero |
+| Catalog | `laravel catalog:verify` from `apps/tenant` | Exit zero |
+| Migrations | `laravel migrate:fresh` from `apps/tenant` as `role_migrator` | It succeeds, and a count of tables in each schema afterwards shows none left from before |
+| Readiness | `laravel health` in each binary | Every readiness check passes |
+| Portals | `bun run check`, then `sloplint --render` on each portal | Both are clean |
+| CUJ 1 to 12 | The named tests in Stages 2 to 13, and `scripts/e2e.sh` | Each journey's "Then" clauses are asserted by at least one test |
+| G7, zero Platform diff | `git diff --stat <phase-1-commit> -- crates/platform apps/platform` after Stage 14 | No output |
+
+--------------------------------------------------------------------------------
+
+### 13.16. 📚 Additional Resources
+
+* `CONTEXT.md` at the repository root. The domain glossary. Unchanged by the re-platform.
+* `build/egm_artefacts/concepts_brief.md`. The brainstorm brief the first design was drafted from.
+* `build/egm_artefacts/adhd_exploration.md` and `build/egm_artefacts/adhd_exploration_rust.md`. The divergent explorations of 2026-12-01 and 2026-12-02.
+* [Wayfinder map S-334](https://linear.app/s-a-c/issue/S-334) and its child tickets on Linear, project `P-S-9`. The open spikes are "PG 19 RLS, Lease, and Test Harness" and "Laravel Rust Portals and Epoch".
+* `~/Herd/myrustapp`. The Laravel Rust sample this revision was checked against, and its `.agents/skills/` for the version-matched framework documentation.
 * Chinook source data: [lerocha/chinook-database](https://github.com/lerocha/chinook-database), v1.4.5, MIT.
 * BFI source data: [BFI Industry Data and Insights](https://www.bfi.org.uk/industry-data-insights). Not openly licensed. Used for a non-commercial local demo only, attributed, and never redistributed.
 
-### 12.17. 🔮 Future Improvements
+### 13.17. 🔔 Future Improvements
 
-* **A third real Application.** CUJ 11 claims a zero-diff Platform. A throwaway "Library" package built after BFI would prove the claim on something that was not designed alongside the Platform.
+* **A third real Application.** CUJ 11 claims a zero-diff Platform. A throwaway "Library" crate built after BFI would prove the claim on something that was not designed alongside the Platform.
 * **Tenant-approved exports for Operators.** Alternative G, kept as the next step if the impersonation role proves too broad.
 * **A parked-drafts table.** Alternative L, kept as the next step if lost drafts are shown to matter.
-* **Subdomain Tenancy.** The `TenantResolver` has one method and one implementation. A second implementation is the whole change.
+* **The `ddl_command_end` trigger.** Alternative X, once the spike has answered whether a migration runs in one transaction.
+* **Field-level draft reconciliation on Reconnect.** Today Reconnect re-signs the token and the next submit is judged as a whole. A diff of the preserved draft against the Member's current permissions could keep the permitted fields and name the withdrawn ones.
+* **One leader tab per portal.** `BroadcastChannel` and Web Locks can elect one leader tab. It holds the Reverb socket, the poll timer, and the event triggers, and fans the result out to the others. Poll load then stops growing with the number of open tabs.
+* **One query per screen for fact tables.** If profiling shows the zero-`NULL` joins cost, a `jsonb_build_object` query can return a screen's rows and their facts in one round trip.
 
 --------------------------------------------------------------------------------
 

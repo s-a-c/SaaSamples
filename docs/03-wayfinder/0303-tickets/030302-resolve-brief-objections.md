@@ -3,7 +3,7 @@ type: decision
 title: T1 — Resolve Step 3 Concepts Brief Objections
 description: Wayfinder ticket S-335, closed. The author's rulings on the five Goldfish objections to the brainstorm brief, plus a correction from design drafting that superseded its role model.
 tags: [wayfinder, saasamples, architecture]
-timestamp: 2026-12-01
+timestamp: 2026-12-02
 provenance: mixed
 status: stable
 related: [docs/0302, docs/0502]
@@ -27,7 +27,7 @@ related: [docs/0302, docs/0502]
 - **Status:** Closed
 - **Blocked by:** None
 - **Linear:** [S-335](https://linear.app/s-a-c/issue/S-335)
-- **Superseded in part:** see the correction below. The design draft is the authority.
+- **Superseded in part:** see the correction below and the note at the end. The design draft is the authority.
 
 ## 1. ❓ Question
 
@@ -55,3 +55,5 @@ Design drafting overruled part of the brainstorm-era role model this ticket inhe
 Unchanged: Dual-Key identity, Laravel 13 + Filament 5, all eight monads in `kernel/` with a lean `platform/Contracts`, and three panels with a unified login hub. The Phase 1a → 1b → 2 sequence is also unchanged.
 
 The full list with the author's rulings is in `build/egm_artefacts/design_draft.md`, section "Reconciliation Against the Brief".
+
+**Superseded in part on 2026-12-02, when the platform moved to Laravel Rust.** Resolution items 1, 2, and 4, and the closing "Unchanged" line, are replaced. Items 3 and 5 still hold, and so does the Dual-Key identity of item 4. The current decisions are in the design's "Re-Platform Decisions" section and in section 3.3 of the [map](../0302-saasamples-map.md).
