@@ -3,7 +3,7 @@ type: index
 title: Wayfinder Map: SaaSamples Architecture & Delivery
 description: Local mirror of the master Wayfinder map (Linear S-334) for the SaaSamples multi-tenant platform. Destination, standing notes, decisions so far, frontier tickets, and scope.
 tags: [architecture, wayfinder, saasamples]
-timestamp: 2026-12-02
+timestamp: 2026-12-04
 provenance: agent
 status: stable
 related: [docs/0502, docs/030302, docs/030304, docs/030307, docs/030308, docs/030311, docs/030313]
@@ -23,6 +23,7 @@ related: [docs/0502, docs/030302, docs/030304, docs/030307, docs/030308, docs/03
   - [3.2. 🧩 From design drafting (2026-12-01)](#32--from-design-drafting-2026-12-01)
   - [3.3. 🧩 From the Laravel Rust re-platform (2026-12-02)](#33--from-the-laravel-rust-re-platform-2026-12-02)
   - [3.4. 🧩 From the S-340 spike (2026-12-02)](#34--from-the-s-340-spike-2026-12-02)
+  - [3.5. 🧩 From the S-339 spike (2026-12-03)](#35--from-the-s-339-spike-2026-12-03)
 - [4. 🗺 Frontier (open, unblocked, unclaimed)](#4--frontier-open-unblocked-unclaimed)
 - [5. 🌫 Not yet specified](#5--not-yet-specified)
 - [6. 🚫 Out of scope](#6--out-of-scope)
@@ -84,7 +85,7 @@ These were decided for the first design, which targeted a different stack. The s
 These have no child ticket yet. Each is recorded in the design document, and each was ruled on by the author. Two are marked superseded. The rest carried into the Laravel Rust design unchanged.
 
 - **Database roles:** two runtime roles for portals, `role_platform` and `role_tenant`, plus `role_impersonator` for Operator support sessions and `role_auth_bootstrap` for login. Not one role per portal.
-- **RLS Entitlement check:** the policy calls a `STABLE SECURITY DEFINER` function that reads the Ledger directly. Ticket S-339 measures single evaluation.
+- **RLS Entitlement check:** the policy calls a `STABLE SECURITY DEFINER` function that reads the Ledger directly. Ticket S-339 measured it on 2026-12-03. A call in a policy runs once per row, so the design writes it as a scalar subquery. See 3.5.
 - **Operator access to Application data:** time-bounded, `SELECT`-only impersonation grants scoped to one Tenant and named Applications.
 - **Cached decisions:** none. Entitlement and permissions are read live on every call.
 - **Epoch drift:** every mismatch returns `409` and shows the modal. Reconnect is explicit. No automatic re-signing.
@@ -111,7 +112,7 @@ The author answered ten grilling questions. The design's "Re-Platform Decisions"
 - **Epoch triggers (R11):** ruled on 2026-12-02 after the author asked why a poll stands next to Reverb. Reverb pushes. Three event triggers call the poll at once: socket reconnect, tab visible, Echo disconnect. The periodic poll stays as the floor. Push only was rejected.
 - **Queues (Q9):** a job whose Entitlement was revoked writes a `job_outcomes` row and is removed with `attempt.delete()`. Long work uses `#[workflow]`.
 - **Local services (Q10):** PostgreSQL 19 on port 5445 from Postgres.app. Herd's PostgreSQL on `5437` is not used. Herd provides Reverb and RustFS. The phasing is unchanged.
-- **Schema guard:** `platform.assert_application_isolated` runs at the end of every Application migration. A `ddl_command_end` event trigger is the stronger form, deferred until S-339 answers whether a migration runs in one transaction.
+- **Schema guard:** `platform.assert_application_isolated` runs at the end of every Application migration. A `ddl_command_end` event trigger was deferred until S-339 answered whether a migration runs in one transaction. S-339 answered on 2026-12-03. A migration that takes a transaction rolls back when the guard raises. See 3.5.
 
 ### 3.4. 🧩 From the S-340 spike (2026-12-02)
 
@@ -123,9 +124,21 @@ The author answered ten grilling questions. The design's "Re-Platform Decisions"
 - **Crate pages and routes:** a crate registers routes in its `ServiceProvider::register`, and its pages resolve over one hoisted `node_modules` at the workspace root.
 - **Herd:** both binaries call `trust_proxies` for the loopback proxy. No portal page calls a secure-context API before the site is on `https://`. Caddy is the TLS edge on this machine, and `wss://reverb.herd.test` answered `101` behind it on 2026-12-03. The Rust server's publish to `https://reverb.herd.test` reached Herd's Reverb behind Caddy on 2026-12-03, and answered `200` with Herd's own app. The reapply must carry the forwarded-scheme patch of the tool and its stop and start of RustFS around the swap. Its nginx-only restarts keep the regular PHP-FPM pool running. It moves the `services` folder across at the swap, so a restore keeps the RustFS store.
 
+### 3.5. 🧩 From the S-339 spike (2026-12-03)
+
+[PG 19 RLS, Lease, and Test Harness Spike](https://linear.app/s-a-c/issue/S-339) (`S-339`, Done. Local copy [030311](0303-tickets/030311-pg18-rls-livewire-epoch-spike.md)) ran on 2026-12-03 and closed on 2026-12-04. It measured nine claims on PostgreSQL 19.0 and `laravel-rust 0.1.4`. Five hold as written, and two hold with corrected wording. Claim 3 fails as written and holds as a scalar subquery. Claim 9 holds for `cargo test` and fails for nextest. The design takes these lines from it.
+
+- **Lease:** `set_config(..., true)` ends with the transaction, and a read without a lease raises. `SET TRANSACTION READ ONLY` is accepted in either order. A lease cancelled between two statements returns a clean connection. `platform.current_tenant()` tests for `NULL` and for an empty string.
+- **RLS:** the four `NOBYPASSRLS` roles are isolated. A `SECURITY DEFINER` function owned by `role_migrator` reads an empty table without a policy for the owner. `role_auth_bootstrap` needs a `FOR SELECT` policy on each table it reads.
+- **Entitlement check:** a function call in a policy runs once per row. Written as a scalar subquery, it runs once per statement. A trigger-kept projection runs once per row too, and it cannot follow time.
+- **Schema guard:** the guard raises one aggregated error. A migration that takes `&mut AnyTransaction` rolls back with its `migrations` row. `drop_all()` reaches every schema on `search_path`. One platform migration creates the schemas, and Application migrations sort after the platform's.
+- **Test harness:** `refresh_database()` moves only the default connection to the slot and pins every named connection. The role connections under test are built in the test body. A pool belongs to one test process, under either runner.
+
+The author ruled on four of the spike's five choices on 2026-12-03 and on the fifth on 2026-12-04. The scalar subquery is the remedy for claim 3, and the design holds the five rulings as Q7 to Q12 under "Resolved Questions". The hygiene check runs at the end of every test. No choice stays open.
+
 ## 4. 🗺 Frontier (open, unblocked, unclaimed)
 
-1. [PG 19 RLS, Lease, and Test Harness Spike](https://linear.app/s-a-c/issue/S-339) (`S-339`, `wayfinder:prototype`. Local copy [030311](0303-tickets/030311-pg18-rls-livewire-epoch-spike.md)). No blockers, so this is takeable. It must prove nine claims on PostgreSQL `19.0` at `127.0.0.1:5445` against `laravel-rust 0.1.4`. In the design it is Stages 2 and 6. Two items decide a branch of the design. Whether the framework's `refresh_database()` pins every other connection, and whether `cargo test` runs test files in name order.
+None on 2026-12-04. The last spike on it closed that day and sits under 3.5.
 
 ## 5. 🌫 Not yet specified
 

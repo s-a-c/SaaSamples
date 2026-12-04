@@ -56,7 +56,7 @@ Laravel Rust registers every route, model, and job at compile time, before any T
 
 ## Open Questions
 
-None open as design questions. Five framework claims are not yet verified. Each one is listed under "What the framework does not provide" in the Re-Platform Decisions, and each is assigned to a Wayfinder spike.
+None. No design question was open before the spikes ran. Spike S-340 answered the portal claims on 2026-12-02, and spike S-339 the database and harness claims on 2026-12-03. S-339 left five choices for the author. The author ruled on four of them on 2026-12-03 and on the fifth on 2026-12-04. See Q8 to Q12 under "Resolved Questions". The author also settled the remedy for the policy call. See Q7.
 
 ## Resolved Questions
 
@@ -70,6 +70,12 @@ None open as design questions. Five framework claims are not yet verified. Each 
   * Redirect immediately was chosen first and then withdrawn in favour of block and preserve.
   * **On re-enable while the tab is still open**, the modal offers a Reconnect action. Reconnect gets the current epochs, re-signs the token, and leaves the form state untouched, so the user can submit. If the underlying record changed while the Application was dark, the submit fails validation and the conflicting fields are shown. A preserved draft is therefore always submittable once access returns.
 * **Q6 — RustFS presign host (resolved 2026-12-01).** `https://rustfs.herd.test`. The S3 endpoint, the temporary-URL host, and the host the browser calls must all be this value.
+* **Q7 — The remedy for the policy call (resolved 2026-12-03).** The Tenant clause calls `platform.application_rows_visible` as a scalar subquery, which runs once per statement. A trigger-kept projection was measured. It runs once per row and cannot follow time.
+* **Q8 — Plan cache of `role_tenant` (resolved 2026-12-03).** `role_tenant` runs with `plan_cache_mode = force_custom_plan`, and `scripts/roles.sql` sets it. A generic plan cached under a lease otherwise returns zero rows and no error with no lease.
+* **Q9 — Owner of the `SECURITY DEFINER` functions (resolved 2026-12-03).** `role_migrator` stays the owner. Each table the functions read carries a `FOR SELECT TO role_migrator USING (true)` policy. `BYPASSRLS` was not chosen.
+* **Q10 — Text of an Application policy (resolved 2026-12-03).** The Impersonation clause takes its second shape. An uncorrelated scalar subquery returns the Tenant of the grant, and the row filter compares `tenant_id` with it. Stage 5 writes the policy's full text.
+* **Q11 — The connection under test (resolved 2026-12-03).** Handlers take their connection as an argument, as the lease runner does.
+* **Q12 — The pool canary (resolved 2026-12-04).** The hygiene check runs at the end of every test, as one call the harness offers. `aa_pool_hygiene` is not a file of its own. A pool belongs to one test process, so a file that runs first sees only its own pools.
 
 ## Reconciliation Against the Brief
 
@@ -122,7 +128,15 @@ These were read from the installed crate sources under `~/.cargo/registry` and t
 | Workflows | `#[workflow]` with checkpointed steps. `workflow::fatal(err)` ends a run without retry |
 | Broadcasting | The `reverb` feature. `#[event(broadcast(private = "..."))]`. Channel authorisation lives in `routes/channels.rs`. Publishing waits for commit by default |
 | Storage | The `s3` feature. `storage::temporary_url(path, ttl)`. Endpoint and path-style addressing come from the disk config. Measured against RustFS on 2026-12-03 |
-| Testing | `#[laravel::test]` runs tests in parallel. `refresh_database()` leases slot databases named `<db>_N` for the default connection. It pins every other connection into a single-connection outer transaction, as reported from the crate source on 2026-12-02 and not yet run |
+| Testing | `#[laravel::test]` runs tests in parallel. `refresh_database()` leases slot databases named `<db>_N`. It moves the default connection to one and creates it as that connection's user, who needs `CREATEDB`. It pins every other registered connection into a single-connection outer transaction on its configured database. Measured in spike S-339 on 2026-12-03 |
+| Test connections | `DatabaseManager::connect(config)` returns an ordinary connection named `on-demand`. No test mode pins it. A connection added under a registered name is pinned again, whatever its URL says. Measured 2026-12-03 |
+| Test factory | `#[laravel::test(app = ...)]` calls the factory before the test body, inside the runtime. The factory cannot `await`. The slot's name is known only to a query on the default connection. Measured 2026-12-03 |
+| Test commands | `app.command("migrate")` runs a console command in the test's process. Measured 2026-12-03 |
+| Test order | `cargo test` runs the test binaries one at a time in name order. `cargo-nextest 0.9.152` runs each test in its own process and has no file order. Measured 2026-12-03 |
+| Pinned connections | On a pinned connection an application transaction is a savepoint. `SET TRANSACTION READ ONLY` ends with that savepoint. A setting written with `set_config(..., true)` outlives it. Measured 2026-12-03 |
+| Cancellation | A transaction future dropped between statements rolls back with the drop. One dropped during a statement abandons the connection, and the pool opens a new one. Measured 2026-12-03 |
+| Migrations | A migration that takes `&mut AnyTransaction` runs with its `migrations` row in one transaction. One that takes `&AnyConnection` runs without. Migrations run in file-stem order across every registered set. `drop_all()` drops every table, view, routine, type, domain, and sequence in each schema on `search_path`. Measured 2026-12-03 |
+| Query log | `db::listen` logs no `BEGIN` or `SAVEPOINT`. Its `joined_transaction` is `false` for a query on a pinned connection. Measured 2026-12-03 |
 | Herd | Herd runs Laravel Rust sites natively through its app-server, and `herd secure` rewrites `vite.config.ts` for the site certificate. Herd proxies each site to the binary over loopback, so the binary calls `trust_proxies(["127.0.0.1", "::1"])`. Without it every absolute URL says `http` on a secured site. The spike measured this on 2026-12-02. On this machine a Caddy container is the TLS edge, and Herd's nginx is its plain-HTTP backend on `127.0.0.1:18080`. Herd's proxy config stamps `X-Forwarded-Proto` with its own scheme, which is `http` there. The overlay tool was patched on 2026-12-03 to pass the front's value on. Built on the earlier tool, a site says `http` even with `trust_proxies` |
 | Browsers and TLS | `crypto.randomUUID` exists only in a secure context, an `https://` page or localhost. It is undefined in Safari and in Chrome on an unsecured `.test` site. The spike's page threw at module scope on 2026-12-02. `crypto.getRandomValues` works on both. A page on `https://` opens `wss://` only, so Reverb needs a certificate |
 | Reverb and TLS | `reverb:start --hostname=<name>` loads Herd's certificate for that name and serves `wss://` (measured 2026-12-02). The framework's own `reverb:start` reads `REVERB_SERVER_TLS_CERT` and `REVERB_SERVER_TLS_KEY` (read in source, not run). The server publishes to the `REVERB_SCHEME`, `REVERB_HOST`, and `REVERB_PORT` the browser uses. Behind the Caddy front Reverb needs no certificate of its own. The upgrade on `wss://reverb.herd.test` answered `101` on 2026-12-03 |
@@ -136,19 +150,27 @@ Each row names where this design closes the gap, and which stage or spike verifi
 | `table.id()` emits `bigserial`, not `GENERATED ALWAYS AS IDENTITY` | Raw SQL in every table-creation migration | Stage 2 |
 | No builder for `tstzrange`, `EXCLUDE`, RLS policies, or `SECURITY DEFINER` | Raw SQL in migrations | Stages 4, 5, 6 |
 | No `LISTEN` or `NOTIFY` API | `laravel::db::sqlx::postgres::PgListener`, the re-exported SQLx listener | Phase 1b |
-| No read-only transaction mode | `SET TRANSACTION READ ONLY` as the first statement of a read lease | Spike "PG 19 RLS, Lease, and Test Harness" |
+| No read-only transaction mode | `SET TRANSACTION READ ONLY` as the first statement of a read lease | Spike S-339, 2026-12-03. Holds. PostgreSQL accepts the statement in either order and never raises on it |
 | One session guard per binary | Two binaries | Stage 10 |
 | Two binaries in one workspace both need `[lib] name = "app"` | Cargo 1.100.1 warns that they collide on `target/debug/libapp.rlib`. Give each binary its own `target-dir` if the warning becomes an error | Spike "Laravel Rust Portals and Epoch", 2026-12-02 |
 | No composite-key relations on `#[model]` | Composite foreign keys in DDL, explicit `db::table` joins, and no relation ever read across Tenants | Stage 6 |
-| `refresh_database()` pins every non-default connection into one outer transaction, where a read lease cannot run and one role cannot see another's write | A custom test boot that builds the runtime-role connections as ordinary connections on the leased slot database | Spike "PG 19 RLS, Lease, and Test Harness" |
-| A lease future cancelled between statements returns its connection to the pool | A post-test canary on every pooled connection, and a spike that cancels leases on purpose | Spike "PG 19 RLS, Lease, and Test Harness" |
-| `drop_all()` reaches only schemas on `search_path` | The migrator connection sets `search_path` to every schema | Spike "PG 19 RLS, Lease, and Test Harness" |
+| `refresh_database()` pins every registered connection into one outer transaction. Only the default connection moves to the slot. A write lease's Tenant setting then stays on the connection | Ordinary connections for the runtime roles, built in the test body with the slot database in the URL | Spike S-339, 2026-12-03. Holds, with that correction. A read lease runs and is read-only inside its savepoint |
+| A lease future cancelled between statements returns its connection to the pool | A hygiene check at the end of each test, and a spike that cancels leases on purpose | Spike S-339, 2026-12-03. The connection comes back clean. A cancel during a statement abandons the connection |
+| `drop_all()` reaches only schemas on `search_path` | The migrator connection sets `search_path` to every schema | Spike S-339, 2026-12-03. Holds. A schema outside the path keeps its tables |
 | Whether a crate can register routes | The crate's `ServiceProvider::register` calls `app.routing().web(...)`, and the binary adds the provider with `with_providers` | Spike "Laravel Rust Portals and Epoch", 2026-12-02 |
 | `https://reverb.herd.test` on port 443 failed from curl on this machine on 2026-12-02. Herd's nginx held loopback ports 80 and 443, so the Caddy front never saw the request | The Caddy overlay was applied on 2026-12-03. `wss://reverb.herd.test` then answered `101`, so Herd's own Reverb carries the socket. The Rust server's publish to that name reached Reverb on 2026-12-03, with `404` for an unknown app and `200` for Herd's own | Phase 1b |
 | Whether a `409` JSON body reaches React without a hard reload | Inertia's `httpException` event, cancelled by the page, on a response with no `X-Inertia-Location` and no `X-Inertia` header | Spike "Laravel Rust Portals and Epoch", 2026-12-02. Holds. The `error` hook never fires |
 | Whether Inertia resolves pages from several folders | A `createInertiaApp` resolver that globs every crate's `resources/js/pages`, over one hoisted `node_modules` | Spike "Laravel Rust Portals and Epoch", 2026-12-02. Holds under that condition |
 | Whether `clippy.toml` bans `laravel::db::` free functions | `disallowed-methods` in each Application crate | Stage 1 |
-| Whether a migration runs inside one transaction | The end-of-migration schema guard assumes that it does | Spike "PG 19 RLS, Lease, and Test Harness" |
+| Whether a migration runs inside one transaction | The end-of-migration schema guard assumes that it does | Spike S-339, 2026-12-03. Holds when the migration takes `&mut AnyTransaction`. One that takes `&AnyConnection` runs without a transaction |
+| A `SECURITY DEFINER` function reads a `FORCE ROW LEVEL SECURITY` table as empty when no policy names its owner | A `FOR SELECT TO role_migrator` policy on each table the functions read | Spike S-339, 2026-12-03. Found there. A policy on some of the tables fails open |
+| `role_auth_bootstrap` reads zero rows from a `FORCE ROW LEVEL SECURITY` table on column grants alone | A `FOR SELECT` policy for the role on each of the four tables | Spike S-339, 2026-12-03. Found there |
+| A function call written in a row predicate runs once per row, even when its arguments name no column | `tenant_table!` writes the call as a scalar subquery | Spike S-339, 2026-12-03. The claim fails as written and holds in that form |
+| An exclusion constraint cannot carry `WHERE validity @> now()` | The constraint has no predicate and forbids any two overlapping ranges | Spike S-339, 2026-12-03. Found there |
+| `grant` is a reserved word in PostgreSQL | The function's parameter is `grant_id` | Spike S-339, 2026-12-03. Found there |
+| A slot database is new, and no script has created its schemas | A platform migration creates the schemas before any other migration | Spike S-339, 2026-12-03. Found there |
+| `refresh_database()` cannot create a slot database without `CREATEDB` | `scripts/roles.sql` grants it to `role_migrator` | Spike S-339, 2026-12-03. Found there |
+| Cold slot leases in parallel can exceed the test pool's five-second wait | "Test harness" names it. A first run with `--test-threads=1` builds the slots | Spike S-339, 2026-12-03. One boot failure in three parallel runs |
 
 --------------------------------------------------------------------------------
 
@@ -381,6 +403,8 @@ A lease opens a transaction on a named connection, sets the transaction-local se
 | `TenantScopeLease` | `BEGIN`, `SELECT platform.enter_tenant_scope(...)` | `app.tenant_id`, `app.actor_id` | Tenant Admin Portal, where no single Application applies |
 | `PlatformScope` | None on the tenant connection | Nothing | Platform Portal, which runs on the platform connection |
 
+PostgreSQL accepts `SET TRANSACTION READ ONLY` before or after the scope call, and it never raises on the statement. The order in the table is the runner's rule. The spike measured this on 2026-12-03.
+
 ```rust
 // Shape of a lease, in crates/platform/src/tenancy/lease.rs
 let albums = LeaseRunner::read(&scope, async |lease: ReadLease<Chinook>| {
@@ -388,30 +412,38 @@ let albums = LeaseRunner::read(&scope, async |lease: ReadLease<Chinook>| {
 }).await?;
 ```
 
-`enter_tenant_scope` is `SECURITY DEFINER`, with `search_path` pinned. It writes each setting with `set_config(..., true)`, so the setting cannot outlive the transaction. Every tenant-scoped policy reads `current_setting('app.tenant_id', true)`. An empty string raises an error inside a `STABLE` function. It does not cast to a zero UUID or return no rows. This is what makes CUJ 6 true.
+`enter_tenant_scope` is `SECURITY DEFINER`, with `search_path` pinned. It writes each setting with `set_config(..., true)`, so the setting cannot outlive the transaction. Every tenant-scoped policy reads `current_setting('app.tenant_id', true)`. A `NULL` or an empty string raises an error inside a `STABLE` function. `current_setting(name, true)` returns `NULL` on a connection that never ran a lease, so `platform.current_tenant()` tests `NULLIF(current_setting('app.tenant_id', true), '') IS NULL`. It does not cast to a zero UUID or return no rows. This is what makes CUJ 6 true. The spike measured every statement of it on 2026-12-03.
+
+**One corner of the plan cache (ruled on 2026-12-03, S-339).** A generic plan cached while a lease was open can run later with no lease. It returns zero rows and no error when no row matches. `plan_cache_mode = force_custom_plan` closes the corner, and the spike measured both sides on 2026-12-03. The author ruled that `role_tenant` runs with that setting, and `scripts/roles.sql` sets it. The setting plans every statement afresh, and its cost was not measured.
 
 **Transactions are task-local, and the design depends on it.** A `#[model]` query takes no transaction handle. It joins the transaction of the task that runs it. So a lease is the task's scope, and a query outside a lease has no scope. Two consequences follow. `task::spawn` inside a lease fails, because the spawned task has no transaction. External I/O inside a lease holds its connection for the duration.
 
 **Capability follows the lease type.** A port that writes outside the database takes `&WriteLease<TApp>` and cannot be called with a `ReadLease`. `AssetStore::store` is the first such port. A read-only page cannot upload.
 
-**Hygiene.** The lease runner measures each lease and logs a warning above 50 ms. Each runtime role carries `idle_in_transaction_session_timeout`, `lock_timeout`, and `statement_timeout` from `00_roles.sql`. A wedged lease therefore ends inside PostgreSQL. Whether a lease cancelled between statements returns a clean connection is not assumed. The spike cancels leases on purpose, and the post-test canary checks every pooled connection.
+**Hygiene.** The lease runner measures each lease and logs a warning above 50 ms. Each runtime role carries `idle_in_transaction_session_timeout`, `lock_timeout`, and `statement_timeout` from `00_roles.sql`. A wedged lease therefore ends inside PostgreSQL. A lease cancelled between two statements rolls back with the drop. The connection comes back with no transaction and no Tenant setting. A lease cancelled during a statement abandons the connection. The pool opens a new one, and the old backend runs its statement to the end. The spike measured both on 2026-12-03.
 
 ### Database roles and connections
 
 | Role | Owns | Grants | Backs | Connection | Binary |
 | --- | --- | --- | --- | --- | --- |
-| `role_migrator` | All schemas and tables | DDL only | `laravel migrate` | `pgsql_migrator` | tenant, the only binary that migrates |
+| `role_migrator` | All schemas and tables | DDL only, and `CREATEDB` for the test harness's slot databases | `laravel migrate` | `pgsql_migrator` | tenant, the only binary that migrates |
 | `role_platform` | Nothing | DML on `platform.*` operator tables and on `public.platform_*` framework tables | Platform Portal | `pgsql_platform` | platform |
 | `role_tenant` | Nothing | DML on `platform.*` tenant tables, on all Application tables filtered by policy, and on `public.tenant_*` framework tables | Tenant Admin Portal and Application Portal | `pgsql_tenant` | tenant |
 | `role_impersonator` | Nothing | `SELECT` on Application tables only | Operator support sessions | `pgsql_impersonator` | tenant |
-| `role_auth_bootstrap` | Nothing | `SELECT` on `identities`, `tenant_memberships`, `platform_operators`, `tenants` (key columns only) | Login and Tenant lookup before a lease exists | `pgsql_auth` | both |
+| `role_auth_bootstrap` | Nothing | `SELECT` on `identities`, `tenant_memberships`, `platform_operators`, `tenants` (key columns only), each with a `FOR SELECT` policy for the role | Login and Tenant lookup before a lease exists | `pgsql_auth` | both |
 | The binary's runtime role | Nothing | DML on `public.cache` and `public.cache_locks` | Read cache and locks | `pgsql_cache` | both |
 
 All four runtime roles are `NOBYPASSRLS`. Every table owned by `role_migrator` has `FORCE ROW LEVEL SECURITY`, so even the owner is subject to policy. `role_platform` and `role_tenant` are separate roles so that the Platform-versus-Tenant boundary is a missing grant rather than a setting.
 
+**A `SECURITY DEFINER` function reads through its owner (ruled on 2026-12-03, S-339).** Migrations run as `role_migrator`, so it owns `platform.entitlement_is_open` and `platform.impersonation_allows` and the tables they read. `FORCE ROW LEVEL SECURITY` binds that owner. Without a policy for `role_migrator` the Entitlement is never open and no grant is ever allowed. Each table a `SECURITY DEFINER` function reads therefore carries a `FOR SELECT TO role_migrator USING (true)` policy. The policy must cover every table a function reads. A policy on some of them fails open, because a revoked grant then passes. The spike measured all three cases on 2026-12-03. Giving `role_migrator` `BYPASSRLS` would also work. The author ruled for the policy and not the flag.
+
+PostgreSQL always lets an owner run its own function, so `role_migrator` can call `platform.enter_tenant_scope`. No policy names `role_migrator` on an Application table, so a lease on its connection reads no row.
+
+`role_auth_bootstrap` reads before any lease exists. Its four tables are `FORCE ROW LEVEL SECURITY`, so column grants alone read zero rows. Each of the four carries a `FOR SELECT TO role_auth_bootstrap USING (true)` policy. A tenant-scoped policy would raise there, because no Tenant is set. The spike measured this on 2026-12-03.
+
 **Two binaries share one database.** Each binary owns its framework tables and names them with a prefix, so they do not collide in `public`: `platform_sessions`, `platform_jobs`, `platform_failed_jobs`, and `tenant_sessions`, `tenant_jobs`, `tenant_failed_jobs`. The session, queue, and failed-job table names are configuration. Workflow tables exist in the tenant binary only.
 
-**One migrator.** The tenant binary links every crate, so it is the only binary that sees every migration. `laravel migrate` runs there as `role_migrator`. The migrator connection sets `search_path` to `public, platform, chinook, bfi`, because the framework's `drop_all()` reaches only the schemas on that path. An Application's schema is added to the list in the same registry line that registers it.
+**One migrator.** The tenant binary links every crate, so it is the only binary that sees every migration. `laravel migrate` runs there as `role_migrator`. The migrator connection sets `search_path` to `public, platform, chinook, bfi`, because the framework's `drop_all()` reaches only the schemas on that path. An Application's schema is added to the list in the same registry line that registers it. Migrations run in file-stem order across every registered set. An Application's migrations therefore carry a prefix that sorts after `0_platform`. A slot database is new, and no script runs against it, so a platform migration creates the schemas before any other migration. The spike measured both on 2026-12-03.
 
 ### Row-Level Security
 
@@ -420,12 +452,16 @@ Each Application table carries one policy template, instantiated for that Applic
 | Clause | Grants access when | Backed by |
 | --- | --- | --- |
 | Tenant | `tenant_id = current_tenant()` and the Tenant has an open Entitlement for this Application | `platform.entitlement_is_open(tenant, application)` |
-| Impersonation | `app.impersonation_grant_id` names an unexpired grant covering this Tenant and Application | `platform.impersonation_allows(grant, tenant, application)` |
+| Impersonation | `app.impersonation_grant_id` names an unexpired grant covering this Tenant and Application | `platform.impersonation_allows(grant_id, tenant, application)` |
 | Platform | Never, for Application tables | The absence of a grant |
 
-`platform.entitlement_is_open` is `STABLE` and `SECURITY DEFINER`, with `search_path` pinned to `pg_catalog, platform`. It reads `platform.entitlements` directly. Being `STABLE` and independent of the row, the planner evaluates it once per statement as an InitPlan. The spike measures this with `EXPLAIN (ANALYZE, BUFFERS)`. If it evaluates per row, the function body is replaced with a read from a trigger-maintained projection and every policy stays unchanged.
+**The text of an Application policy (ruled on 2026-12-03, S-339).** Stage 5's wrapper takes the Application alone, so `tenant_table!` writes it as a scalar subquery. The Impersonation clause names the row's `tenant_id` in its first shape, and a scalar subquery that reads a column of the row stays per row. The author ruled that the clause takes its second shape, measured below. This design does not spell the policy's full text. Stage 5 writes it, under the rule below.
 
-Entitlement validity is a range, not a flag. `platform.entitlements` holds `validity tstzrange NOT NULL`, open-ended for an active Entitlement. An exclusion constraint on `(tenant_id, application_id, validity) WHERE validity @> now()` prevents two open Entitlements for one pair. `tstzrange` and the constraint are raw SQL, and the range is read through SQLx's `PgRange`.
+**The rule.** `platform.entitlement_is_open` is `STABLE` and `SECURITY DEFINER`, with `search_path` pinned to `pg_catalog, platform`. It reads `platform.entitlements` directly. A function call written in the row predicate runs once per row, even when its arguments name no column. The spike measured 200,000 calls for 200,000 rows on 2026-12-03. Written as a scalar subquery, the planner runs the call once per statement as an InitPlan. One call took 113 ms, against 1,248 ms for 200,000. `tenant_table!` writes every policy call that way, as `(SELECT platform.application_rows_visible('<application>'))`. A second, restrictive policy does not help. The planner merges it into the row filter. A trigger-kept projection was measured and is not the remedy. It still runs once per row, and it cannot follow an Entitlement that ends by time. The author ruled for the scalar subquery on 2026-12-03.
+
+The Impersonation clause also runs once per row in its first shape, because the row's `tenant_id` is an argument of `platform.impersonation_allows`. A read of 200,010 rows took 2167 ms and made 200,010 calls. The clause has a second shape, because one grant names one Tenant, and the author ruled on 2026-12-03 that it takes that shape. An uncorrelated scalar subquery returns the Tenant of the grant, and the row filter compares `tenant_id` with it: `tenant_id = (SELECT g.tenant_id FROM platform.impersonation_grants g WHERE g.id = NULLIF(current_setting('app.impersonation_grant_id', true), '')::bigint AND platform.impersonation_allows(g.id, g.tenant_id, '<application>'))`. That shape made one call, and the plan shows `InitPlan`. The read took 14 ms, against 2167 ms for the first shape. A revoked grant read zero rows with one call, and no grant read zero rows with none. The parameter of `platform.impersonation_allows` is `grant_id`, because `grant` is a reserved word in PostgreSQL.
+
+Entitlement validity is a range, not a flag. `platform.entitlements` holds `validity tstzrange NOT NULL`, open-ended for an active Entitlement. An exclusion constraint on `(tenant_id, application_id, validity)` prevents two overlapping Entitlements for one pair, history included. It has no predicate, because PostgreSQL rejects `WHERE validity @> now()` in an index predicate. `now()` is not immutable. `tstzrange` and the constraint are raw SQL, and the range is read through SQLx's `PgRange`.
 
 ### Schema guard at migration time
 
@@ -433,10 +469,11 @@ The isolation tests read the catalog after migrations run. That is too late to s
 
 * **`platform.assert_application_isolated(schema text, reference_tables text[])`** is `SECURITY DEFINER`. For each table in the schema it checks five things. `relrowsecurity` and `relforcerowsecurity` are both true. At least one policy exists. Every tenant-owned table has `tenant_id BIGINT NOT NULL`. No column is nullable. `role_tenant` holds the expected grants. On failure it raises one error that lists every unmet condition by table, for example `chinook.invoices: nullable columns [notes]; missing FORCE ROW LEVEL SECURITY`.
 * **`tenant_table!`** is the macro that writes a compliant table. It emits the keys, `tenant_id`, the composite foreign keys, `ENABLE` and `FORCE ROW LEVEL SECURITY`, the policy, and the grants. Raw SQL is the exception and the guard is what catches it.
-* **Every migration that creates or changes a table in an Application schema ends with a call to the guard.** If the framework runs a migration inside one transaction, the failed check rolls the migration back. Whether it does is one of the spike's questions.
+* **Every migration that creates or changes a table in an Application schema ends with a call to the guard.** Its `migrate` function takes `&mut AnyTransaction`. The framework then runs the migration and its `migrations` row in one transaction, so the failed check rolls both back. The spike measured this on 2026-12-03. A migration that takes `&AnyConnection` runs without a transaction, and its table stays after the guard raises.
+* **Inside the guard the lists grow with `array_append`.** `problems := problems || 'text'` does not append to a `text[]`. PostgreSQL reads it as text concatenation and fails with `malformed array literal`. The spike's first guard had this fault, and it showed on the first broken table.
 * **`rls:verify`** runs the same function for every Application schema. It runs at boot before the listener binds, and on demand.
 
-A `ddl_command_end` event trigger would be stronger, because it could not be forgotten. It needs a superuser at bootstrap and a deferred check. It is recorded under Alternative X and deferred until the spike answers the transaction question.
+A `ddl_command_end` event trigger would be stronger, because it could not be forgotten. It needs a superuser at bootstrap and a deferred check. It is recorded under Alternative X and stays deferred. The spike answered the transaction question on 2026-12-03, and the guard as written holds.
 
 ### Monotonic epochs
 
@@ -635,16 +672,24 @@ Laravel Rust's test support covers one connection. This design has five roles, s
 | Piece | What it does |
 | --- | --- |
 | `apps/tenant/src/testing.rs` and `apps/platform/src/testing.rs` | A `test_app()` builder, used through `#[laravel::test(app = test_app)]` |
-| The migrator connection | Goes through the framework's `refresh_database()`. It leases a slot database named `<db>_N`, migrates it, and keeps `search_path` on every schema so `drop_all()` reaches them |
-| The runtime-role connections | Are built by `test_app()` as ordinary connections, with the slot database substituted into each connection string. They do not inherit the framework's pinned test mode, because a pinned connection turns every lease into a savepoint |
-| Row ownership | Tests in one slot database share it and own their rows by Tenant. A test creates its own Tenant and never counts on an empty table |
+| The migrator connection | Goes through the framework's `refresh_database()`. It leases a slot database named `<db>_N`, migrates it, and keeps `search_path` on every schema so `drop_all()` reaches them. `role_migrator` needs `CREATEDB`, because the framework creates each slot as that user |
+| The runtime-role connections | Are built inside the test body. A harness helper asks the default connection for the slot's name and calls `DatabaseManager::connect` with that name in the URL. `test_app()` cannot build them, because the framework calls it before the test body and the name needs a query. A connection registered under a name is pinned again, whatever its URL says |
+| Row ownership | Tests in one slot database share it and own their rows by Tenant. A test creates its own Tenant and never counts on an empty table. The framework rolls back the pinned connections only. What an ordinary connection commits stays in the slot after the run |
 | Query log | `db::listen` records every statement. CUJ 2, 3, and 4 assert on it that no forbidden table appears |
-| `apps/tenant/tests/aa_pool_hygiene.rs` | Runs first. It checks out every pooled connection of every role and asserts `current_user`, an empty `app.tenant_id`, and zero rows for a canary row of another Tenant |
+| The hygiene check | `assert_pool_hygiene`, one call for the end of every test, in both `testing.rs` files. It checks out each role connection of the test's own pools. It asserts `current_user`, an empty `app.tenant_id`, and no open transaction. On the tenant side a lease for another Tenant reads zero rows of a canary row |
 | `scripts/e2e.sh` | Boots both binaries against one database and runs CUJ 1, 2, 4, and 10 across them |
 
 Tests that cross the two binaries are split at the database. The platform side asserts that disabling writes the ledger entry and bumps the epoch. The tenant side asserts that a closed Entitlement and a bumped epoch refuse the next lease. The end-to-end script runs the whole journey.
 
-That `cargo test` runs test files in name order, so that `aa_pool_hygiene` runs first, is one of the spike's questions.
+`cargo test` runs the integration test files by name, one process each. `cargo-nextest` runs each test in its own process and has no file order. A pool belongs to one test process, so no test sees the pools of another. The spike measured both on 2026-12-03.
+
+**The connection under test (ruled on 2026-12-03, S-339).** Production selects a connection by name. Under `refresh_database()` a name returns the pinned connection on the configured database, and never an ordinary one on the slot. Production code takes its connection as an argument, or it asks a lookup that the test replaces. The lease runner already takes a connection. The author ruled on 2026-12-03 that handlers take their connection as an argument too.
+
+**The hygiene check (ruled on 2026-12-04, S-339).** A pool belongs to one test process and ends with it. A hygiene check catches a leak only inside the test that leaked it, before its application drops. The author ruled on 2026-12-04 that every test ends with that check, as one call the harness offers. `aa_pool_hygiene` is not a file of its own.
+
+**Parallel tests and slot databases.** Each test that calls `refresh_database()` leases a slot database of its own, and the slot stays on the instance after the run. The framework's test pool waits five seconds for a connection. On a cold instance ten parallel leases exceeded that wait in the spike, and tests failed to boot. A first run with `--test-threads=1` builds the slots. Tests that share one database and one `migrations` table must not run in parallel.
+
+**Pinned connections under test.** A named role connection stays on the configured database, not the slot, and its writes stay open in one transaction until the application drops. A write lease's Tenant setting stays on that connection. The role's `idle_in_transaction_session_timeout` ends the connection between two statements, and the pool replaces it without an error. A row written before the timeout is then gone. These are the reasons the role connections under test are ordinary ones.
 
 ### Phasing
 
@@ -842,8 +887,8 @@ Connect every test as the migrator and have the lease runner switch role with `S
 A `ddl_command_end` event trigger, installed by a superuser, that queues every Application table for a deferred check at commit.
 
 * **Pros**: Cannot be forgotten. No migration has to remember the call.
-* **Cons**: It needs a superuser at bootstrap, and a deferred constraint trigger to avoid rejecting the `CREATE TABLE` that precedes its own `ALTER TABLE`. In autocommit it would reject every legitimate migration. Whether the framework runs a migration in one transaction is not known.
-* **Reason for Rejection**: Deferred in this revision. The author has not ruled on it. The end-of-migration guard function covers v1, and the trigger is the next step if a migration is ever merged without the call.
+* **Cons**: It needs a superuser at bootstrap, and a deferred constraint trigger to avoid rejecting the `CREATE TABLE` that precedes its own `ALTER TABLE`. In autocommit it would reject every legitimate migration. A migration that takes `&AnyConnection` runs without a transaction, and the guard function cannot cover it.
+* **Reason for Rejection**: Deferred in this revision. The author has not ruled on it. The end-of-migration guard function covers v1, and the spike of 2026-12-03 showed that it holds. The trigger is the next step if a migration is ever merged without the call.
 
 ### Alternative Y: Push only, with no poll
 
@@ -863,8 +908,8 @@ Reverb alone tells a tab that an epoch changed. The status endpoint and its time
 | Type safety | `cargo clippy --all-targets -- -D warnings` passes. The `EntitledLease` seal holds | Clippy in the verification plan, and two `compile_fail` doctests |
 | Schema shape | No column is nullable. Every Application table has forced RLS and a policy | `assert_application_isolated` inside each migration, and a test over `information_schema.columns` and `pg_class` |
 | Crate isolation | No Application crate depends on another. `apps/platform` depends on no Application crate | A test over `cargo metadata` |
-| Test honesty | Tests run as the runtime roles, not the owner | The pool hygiene test asserts `current_user` on every pooled connection |
-| Connection hygiene | No pooled connection carries a Tenant setting between leases | The pool hygiene test, and the spike's deliberate cancellation |
+| Test honesty | Tests run as the runtime roles, not the owner | The hygiene check at the end of every test asserts `current_user` on each role connection |
+| Connection hygiene | No pooled connection carries a Tenant setting between leases | The hygiene check at the end of every test, and the spike's deliberate cancellation |
 | Data preservation | Disabling an Application changes no Application row | CUJ 8, row counts and checksums before and after |
 | Audit durability | An Operator's action is recorded even when its transaction rolls back | CUJ 7 |
 | Cache rebuild | No business decision depends on an `UNLOGGED` entry | CUJ 12, plus a test that `EntitlementGate` and `PermissionResolver` hold no cache handle |
@@ -895,8 +940,8 @@ Creates the workspace, the two binaries, the five library crates, and the settin
 | `crates/app-chinook/clippy.toml`, `crates/app-bfi/clippy.toml` | new | `disallowed-methods` for `laravel::db::transaction`, `laravel::db::connection`, and `laravel::db::table`. The reason string names CUJ 6 |
 | `package.json`, `bunfig.toml` | new | The Bun workspace root. Its members are `apps/*` and `packages/*`. `bunfig.toml` sets `linker = "hoisted"`, because Bun 1.4 installs isolated by default and an Application crate's pages must resolve React from above. The spike of 2026-12-02 set this |
 | `packages/portal-ui/package.json`, `packages/portal-ui/tokens/{platform,tenant-admin,application}.css` | new | A Bun workspace package that both binaries' Vite apps import. Three token files from Hallmark's scaffold, one per portal |
-| `scripts/roles.sql` | new | Idempotent role bootstrap, run once by hand as the Postgres.app superuser before any migration. Creates `role_migrator`, `role_platform`, `role_tenant`, `role_impersonator`, and `role_auth_bootstrap`. Sets `NOBYPASSRLS` on the four runtime roles and the per-role timeouts. Not a migration, because a migration runs as `role_migrator` and cannot create roles |
-| `scripts/schemas.sql` | new | Creates schemas `platform`, `chinook`, `bfi`. Grants `CREATE` to `role_migrator` in each and `USAGE` to the runtime roles. Kept apart from Application migrations, so an Application's migrations assume their schema exists |
+| `scripts/roles.sql` | new | Idempotent role bootstrap, run once by hand as the Postgres.app superuser before any migration. Creates `role_migrator`, `role_platform`, `role_tenant`, `role_impersonator`, and `role_auth_bootstrap`. Sets `NOBYPASSRLS` on the four runtime roles, the per-role timeouts, and `plan_cache_mode = force_custom_plan` on `role_tenant`. It grants `CREATEDB` to `role_migrator`, which `refresh_database()` needs for a slot database. Not a migration, because a migration runs as `role_migrator` and cannot create roles |
+| `crates/platform/database/migrations/0_platform_0000_create_schemas.rs` | new | Creates schemas `platform`, `chinook`, `bfi`. Grants `CREATE` to `role_migrator` in each and `USAGE` to the runtime roles. It is a migration and not a script, because a slot database is new and only migrations run on it. Its number sorts it before every other migration. An Application's migrations assume their schema exists |
 | `apps/platform/.env.example`, `apps/tenant/.env.example` | new | Port `5445`. A block per connection: `DB_PLATFORM_*`, `DB_TENANT_*`, `DB_IMPERSONATOR_*`, `DB_AUTH_*`, `DB_CACHE_*`, `DB_MIGRATOR_*`. One `APP_KEY` per binary. `IMPERSONATION_KEY` in both. `FILESYSTEM_DISK=local` for Phase 1a |
 | `.gitignore` | new | Ignores `/target`, `node_modules`, `.video_agent/`, and `build/` except `build/egm_artefacts/`. The design artefacts there are tracked as the record of how the design was reached |
 
@@ -916,13 +961,13 @@ The security foundation. Everything after this depends on a lease being the only
 | `crates/platform/src/tenancy/lease/read_lease.rs` | new | `ReadLease<TApp>`. Holds the scope and the write capability it does not have. Constructed only by the runner |
 | `crates/platform/src/tenancy/lease/write_lease.rs` | new | `WriteLease<TApp>`. The same shape, plus `LeaseId` and the write capability that ports such as `AssetStore::store` require. A separate type, so a read path cannot be handed to a command handler |
 | `crates/platform/src/tenancy/lease/tenant_scope_lease.rs` | new | For the Tenant Admin Portal. Carries a Tenant and an Actor with no Application |
-| `crates/platform/src/tenancy/lease/runner.rs` | new | The single entry point. `LeaseRunner::read`, `::write`, and `::tenant_scope` open the transaction on `pgsql_tenant`, run the first statements, call the closure, and commit. Any error maps to `Result::Err` |
+| `crates/platform/src/tenancy/lease/runner.rs` | new | The single entry point. `LeaseRunner::read`, `::write`, and `::tenant_scope` take a connection, open the transaction on it, run the first statements, call the closure, and commit. Production passes the named connection `pgsql_tenant`. Any error maps to `Result::Err` |
 | `crates/platform/src/tenancy/lease/hygiene.rs` | new | Measures each lease and logs a warning above 50 ms, with the role and the portal |
 | `crates/platform/src/tenancy/platform_scope.rs` | new | For the Platform Portal. Opens no tenant transaction and sets no tenant setting, because the platform connection's grants are the scope. Gives Platform code a symmetric entry point |
-| `crates/platform/src/tenancy/macros.rs` | new | `tenant_table!` and `platform_table!`. Emit the two keys, `uuid_extract_version` check, `tenant_id`, composite foreign keys, `ENABLE` and `FORCE ROW LEVEL SECURITY`, the policy, and the grants, as raw SQL. The only place that spells a key or a policy |
-| `crates/platform/database/migrations/0_platform_0001_create_enter_scope_functions.rs` | new | `SECURITY DEFINER` functions `platform.enter_tenant_scope(tenant bigint, application text, actor uuid)` and `platform.current_tenant()`. The first writes each setting with `set_config(..., true)`. The second is `STABLE`, reads `current_setting('app.tenant_id', true)`, and raises an exception naming the setting when it is empty. `search_path` is pinned. `EXECUTE` is granted to `role_tenant` only |
-| `apps/tenant/src/testing.rs` | new | `test_app()`. First version: the framework's `refresh_database()` for the migrator connection, and the runtime-role connections built as ordinary connections on the leased slot database |
-| `apps/tenant/tests/tenancy/missing_context_fails_loud.rs` | new | CUJ 6. Connects as `role_tenant`, opens no lease, queries a tenant table, and asserts an error naming `app.tenant_id` |
+| `crates/platform/src/tenancy/macros.rs` | new | `tenant_table!` and `platform_table!`. Emit the two keys, `uuid_extract_version` check, `tenant_id`, composite foreign keys, `ENABLE` and `FORCE ROW LEVEL SECURITY`, the policy, and the grants, as raw SQL. The only place that spells a key or a policy. Every policy call is a scalar subquery, `(SELECT platform.application_rows_visible('<application>'))`, so the planner runs it once per statement |
+| `crates/platform/database/migrations/0_platform_0001_create_enter_scope_functions.rs` | new | `SECURITY DEFINER` functions `platform.enter_tenant_scope(tenant bigint, application text, actor uuid)` and `platform.current_tenant()`. The first writes each setting with `set_config(..., true)`. The second is `STABLE`, reads `current_setting('app.tenant_id', true)`, and raises an exception naming the setting when it is `NULL` or empty. `search_path` is pinned. `EXECUTE` is granted to `role_tenant` only. PostgreSQL still lets `role_migrator` run the function, because an owner may always run its own function |
+| `apps/tenant/src/testing.rs` | new | `test_app()` and `role_connection(role)`. `test_app()` calls the framework's `refresh_database()` for the migrator connection. `role_connection` runs in the test body. It asks the default connection for the slot's name and calls `DatabaseManager::connect` with that name in the URL. It returns an ordinary connection. `test_app()` cannot do this, because the framework calls it before the test body |
+| `apps/tenant/tests/tenancy/missing_context_fails_loud.rs` | new | CUJ 6. Connects as `role_tenant`, opens no lease, queries a tenant table, and asserts an error naming `app.tenant_id`. It does so on a connection that never ran a lease and on one that did |
 
 **Verification for Stage 2:** As `role_tenant` without a lease, a `SELECT` on a tenant table raises an error. Within a `ReadLease` the same query succeeds and `current_setting('app.tenant_id')` equals the lease's Tenant. After the lease closes, the setting is empty on the same connection. All three are asserted in `missing_context_fails_loud`. A `ReadLease` rejects a write with a PostgreSQL error.
 
@@ -935,7 +980,7 @@ The security foundation. Everything after this depends on a lease being the only
 | `crates/platform/src/models/{identity,tenant,tenant_membership,platform_operator,tenant_epoch}.rs` | new | One file per model, holding the model, its factory, and its policy, as the framework's convention asks. `#[key]` sits on `id`. `uuid` is `#[default]`, so the database default fills it when a seeder leaves it out |
 | `crates/platform/database/migrations/0_platform_0002_create_identity.rs` | new | `platform.identities`, `platform.platform_operators`, `platform.tenants`, `platform.tenant_memberships`, `platform.tenant_epochs`, written with `platform_table!`. `tenant_epochs.tenant_epoch` is `BIGINT NOT NULL DEFAULT 1` |
 | `crates/platform/database/migrations/0_platform_0003_create_epoch_triggers.rs` | new | Triggers on `tenant_epochs` and `tenant_memberships` that increment the counter and run `NOTIFY`. They fire inside the writing transaction, so a rollback does not increment |
-| `crates/platform/database/migrations/0_platform_0004_grant_auth_bootstrap.rs` | new | `SELECT` on the identity columns of the four key tables for `role_auth_bootstrap`, and nothing else |
+| `crates/platform/database/migrations/0_platform_0004_grant_auth_bootstrap.rs` | new | `SELECT` on the identity columns of the four key tables for `role_auth_bootstrap`, and a `FOR SELECT TO role_auth_bootstrap USING (true)` policy on each. The tables are `FORCE ROW LEVEL SECURITY`, so the grants alone read zero rows. The spike measured this on 2026-12-03 |
 | `crates/platform/database/migrations/0_platform_0005_create_framework_tables.rs` | new | Session, queue, failed-job, and cache tables with the per-binary prefixes. `role_platform` receives DML on the `platform_*` ones and `role_tenant` on the `tenant_*` ones |
 | `apps/tenant/tests/identity/dual_key.rs` | new | A model created through the framework yields a `uuid` that `uuid_extract_version` reports as 7. A row inserted with a v4 `uuid` by raw SQL fails the check constraint. A row inserted with an explicit `id` fails, because the identity column is `GENERATED ALWAYS` |
 | `apps/tenant/tests/identity/epoch_trigger.rs` | new | An Entitlement change increments `tenant_epoch` by one. A membership role change increments that row's `principal_epoch` and no other. A rolled-back change increments nothing |
@@ -949,7 +994,7 @@ The security foundation. Everything after this depends on a lease being the only
 | `crates/platform/src/domain/subscriptions/{plan,subscription,entitlement,subscription_state,entitlement_ledger_entry,change_entitlement}.rs` | new | The entities. `Entitlement` holds a `TenantId`, an `ApplicationId`, and a validity range whose upper bound may be open. The open bound is a value, not a `None`. `ChangeEntitlement` requires a reason code |
 | `crates/platform/src/application/subscriptions/change_entitlement_handler.rs` | new | Requires a `PlatformScope`. Writes the ledger entry and the Entitlement range in one transaction on the platform connection |
 | `crates/platform-contracts/src/billing_gateway.rs`, `crates/platform/src/application/subscriptions/internal_billing_gateway.rs` | new | The port, one method `synchronise(TenantId)`, and its single v1 implementation. It reads the ledger and returns it unchanged. It exists so the port has a concrete class |
-| `crates/platform/database/migrations/0_platform_0006_create_subscriptions.rs` | new | `platform.plans`, `plan_applications`, `subscriptions`, `subscription_state_transitions`, `entitlements`, `entitlement_ledger`. `validity` is `tstzrange NOT NULL`. An exclusion constraint with `btree_gist` on `(tenant_id, application_id, validity)` prevents two open Entitlements for one pair. Both are raw SQL. The ledger has an `INSERT`-only grant and a trigger that rejects the other two statements |
+| `crates/platform/database/migrations/0_platform_0006_create_subscriptions.rs` | new | `platform.plans`, `plan_applications`, `subscriptions`, `subscription_state_transitions`, `entitlements`, `entitlement_ledger`. `validity` is `tstzrange NOT NULL`. An exclusion constraint with `btree_gist` on `(tenant_id, application_id, validity)` prevents two overlapping Entitlements for one pair, history included. It has no predicate, because PostgreSQL rejects `now()` in an index predicate. Both are raw SQL. The ledger has an `INSERT`-only grant and a trigger that rejects the other two statements |
 | `crates/platform/database/migrations/0_platform_0007_create_entitlement_is_open.rs` | new | `STABLE SECURITY DEFINER` function `platform.entitlement_is_open(tenant bigint, application text)`. Reads `platform.entitlements` for a row whose `validity @> now()`. `EXECUTE` is granted to `role_tenant` and `role_impersonator` |
 | `crates/platform/database/migrations/0_platform_0008_create_applications.rs` | new | `platform.applications` with `id`, `uuid`, `slug`, `schema_name`, and `storage_prefix`. A unique constraint on `slug`. An Application's own migration inserts its row |
 | `crates/platform/src/application/applications/catalog.rs` | new | `ApplicationCatalog`, which reads `platform.applications`. The platform binary lists Applications from this table and links no Application crate |
@@ -975,10 +1020,11 @@ The Platform-side pieces that every Application depends on. No Application table
 | `crates/platform-contracts/src/{hooks,asset_store}.rs` | new | The `EnableTenant` and `PurgeTenant` hooks, with default no-op methods. `AssetStore`, whose `store` takes `&WriteLease<TApp>` and whose `preview_url` takes any lease |
 | `crates/platform/src/portal/contribution.rs` | new | The one place contributions reach a router. Loops over the registry and calls each `routes` function |
 | `crates/platform/src/application/applications/registry.rs` | new | The in-memory list of installed Applications, one line each. It lives in `apps/tenant/src/app.rs`, and it is the one line CUJ 11 allows |
-| `crates/platform/database/migrations/0_platform_0009_create_impersonation.rs` | new | `platform.impersonation_grants` with `operator_id`, `tenant_id`, an array of `application_id`, `reason_code`, and `expires_at NOT NULL`. A revoked grant is a row in `platform.impersonation_revocations`, not a nullable column. Function `platform.impersonation_allows(grant bigint, tenant bigint, application text)` checks expiry against `now()` |
-| `crates/platform/database/migrations/0_platform_0010_create_application_rows_visible.rs` | new | `STABLE SECURITY DEFINER` function `platform.application_rows_visible(application text)`. It ORs the Tenant clause with the impersonation clause. `search_path` is pinned. `EXECUTE` is granted to `role_tenant` and `role_impersonator`. It is the only function an Application policy calls |
+| `crates/platform/database/migrations/0_platform_0009_create_impersonation.rs` | new | `platform.impersonation_grants` with `operator_id`, `tenant_id`, an array of `application_id`, `reason_code`, and `expires_at NOT NULL`. A revoked grant is a row in `platform.impersonation_revocations`, not a nullable column. Function `platform.impersonation_allows(grant_id bigint, tenant bigint, application text)` checks expiry against `now()`. The parameter is not named `grant`, which is a reserved word in PostgreSQL |
+| `crates/platform/database/migrations/0_platform_0010_create_application_rows_visible.rs` | new | `STABLE SECURITY DEFINER` function `platform.application_rows_visible(application text)`. It ORs the Tenant clause with the impersonation clause. `search_path` is pinned. `EXECUTE` is granted to `role_tenant` and `role_impersonator`. It is the only function an Application policy calls, and a policy calls it as a scalar subquery, so it runs once per statement |
 | `crates/platform/database/migrations/0_platform_0011_create_assert_application_isolated.rs` | new | The schema guard, `platform.assert_application_isolated(schema text, reference_tables text[])`. One aggregated error lists every unmet condition by table |
 | `crates/platform/database/migrations/0_platform_0012_grant_impersonator.rs` | new | `SELECT` on Application tables and on `impersonation_grants` for `role_impersonator`, and no write grant of any kind. It runs after Stage 6 creates the Application tables, which the migration ordering covers |
+| `crates/platform/database/migrations/0_platform_0013_admit_definer_owner.rs` | new | `FOR SELECT TO role_migrator USING (true)` policies on `platform.entitlements`, `platform.impersonation_grants`, and `platform.impersonation_revocations`. The `SECURITY DEFINER` functions read through `role_migrator`, and `FORCE ROW LEVEL SECURITY` binds it. Without these the Entitlement is never open and no grant is ever allowed. All three tables need the policy, or a revoked grant passes. The spike of 2026-12-03 measured both directions |
 | `crates/platform/src/tenancy/impersonation/handoff_token.rs` | new | Signs and verifies the cross-binary token with `IMPERSONATION_KEY`. It names the grant, the Operator, the Tenant, the Applications, and an expiry no later than the grant's own |
 | `apps/platform/src/http/handlers/support/start_support_session.rs` | new | Mints a grant valid for at most thirty minutes and returns the tenant-site URL that carries the handoff token. Requires a `PlatformScope` |
 | `apps/platform/resources/js/pages/Support/StartSupportSession.tsx` | new | The page an Operator uses to open a support session |
@@ -989,17 +1035,17 @@ The Platform-side pieces that every Application depends on. No Application table
 
 ### Stage 6: Chinook schema, RLS, the schema guard, and isolation tests
 
-Chinook's tables, the policy on each, and the tests that prove isolation. The isolation tests are generated from the registry, so the same files cover BFI when it arrives.
+Chinook's tables, the policy on each, and the tests that prove isolation. The isolation tests are generated from the registry, so the same files cover BFI when it arrives. Chinook's migrations are numbered `1_chinook_*`. Migrations run in file-stem order, so `0_platform_*` runs first.
 
 | File | Kind | What and why |
 | --- | --- | --- |
 | `crates/app-chinook/src/{lib.rs,chinook.rs,chinook_application.rs,chinook_service_provider.rs}` | new | The marker type, the `ApplicationContract` implementation with a constant manifest UUID, and the `ServiceProvider` that calls `config.discover`, `app.discover`, and registers its migrations. Slug `chinook`, schema `chinook` |
-| `crates/app-chinook/database/migrations/0_chinook_0001_create_reference_tables.rs` | new | `chinook.genres` and `chinook.media_types`. Shared reference: no `tenant_id`, readable by `role_tenant`, writable by `role_platform`. Ends with a call to the schema guard |
-| `crates/app-chinook/database/migrations/0_chinook_0002_create_catalogue.rs` | new | `chinook.artists`, `albums`, `tracks`, `playlists`, `playlist_tracks`, `track_composers`, each from `tenant_table!`. `bytes` and `unit_price` are `BIGINT` minor units with a currency code, not `NUMERIC`. Ends with a call to the schema guard |
-| `crates/app-chinook/database/migrations/0_chinook_0003_create_customers_and_invoices.rs` | new | `chinook.customers`, `customer_companies`, `customer_faxes`, `customer_regions`, `employees`, `employee_reporting_lines`, `invoices`, `invoice_billing_regions`, `invoice_lines`. The fact tables hold what the source stored as `NULL`. Ends with a call to the schema guard |
-| `crates/app-chinook/database/migrations/0_chinook_0004_insert_catalog_row.rs` | new | Inserts the Application's row into `platform.applications`. Its only `platform.*` write, and it is an insert of its own row |
-| `crates/app-chinook/database/migrations/0_chinook_0005_seed_for_matrix.rs` | new | Creates two seed Tenants and assigns each a copy of the catalogue. The isolation matrix then has real rows in two Tenants from the first run. The full Chinook import is Stage 12 |
-| `crates/platform/src/console/rls_verify.rs` | new | `rls:verify`. Runs the schema guard for every Application schema and exits non-zero on any gap. Also run at boot by the readiness check |
+| `crates/app-chinook/database/migrations/1_chinook_0001_create_reference_tables.rs` | new | `chinook.genres` and `chinook.media_types`. Shared reference: no `tenant_id`, readable by `role_tenant`, writable by `role_platform`. Ends with a call to the schema guard |
+| `crates/app-chinook/database/migrations/1_chinook_0002_create_catalogue.rs` | new | `chinook.artists`, `albums`, `tracks`, `playlists`, `playlist_tracks`, `track_composers`, each from `tenant_table!`. `bytes` and `unit_price` are `BIGINT` minor units with a currency code, not `NUMERIC`. Ends with a call to the schema guard |
+| `crates/app-chinook/database/migrations/1_chinook_0003_create_customers_and_invoices.rs` | new | `chinook.customers`, `customer_companies`, `customer_faxes`, `customer_regions`, `employees`, `employee_reporting_lines`, `invoices`, `invoice_billing_regions`, `invoice_lines`. The fact tables hold what the source stored as `NULL`. Ends with a call to the schema guard |
+| `crates/app-chinook/database/migrations/1_chinook_0004_insert_catalog_row.rs` | new | Inserts the Application's row into `platform.applications`. Its only `platform.*` write, and it is an insert of its own row |
+| `crates/app-chinook/database/migrations/1_chinook_0005_seed_for_matrix.rs` | new | Creates two seed Tenants and assigns each a copy of the catalogue. The isolation matrix then has real rows in two Tenants from the first run. The full Chinook import is Stage 12 |
+| `crates/platform/src/console/rls_verify.rs` | new | `rls:verify`. Runs the schema guard for every Application schema and exits non-zero on any gap. It also checks that each table a `SECURITY DEFINER` function reads carries the policy for `role_migrator`. Also run at boot by the readiness check |
 | `apps/tenant/tests/architecture/crate_isolation.rs` | new | Reads `cargo metadata`. Asserts that no Application crate depends on another, and that `apps/platform` depends on no Application crate |
 | `apps/tenant/tests/architecture/foreign_keys_point_inward.rs` | new | Queries `pg_constraint`. Asserts every foreign key from an Application schema resolves to the same schema or to `platform`, and none from `platform` resolves to an Application schema |
 | `apps/tenant/tests/architecture/no_nullable_column.rs` | new | Queries `information_schema.columns`. Asserts no column in any schema is nullable |
@@ -1093,7 +1139,7 @@ What Rust lacks and nothing more. The type-inference gate of the PHP design is g
 | `crates/app-chinook/src/invoicing/create_invoice.rs` | new | Writes the invoice and its lines in one `WriteLease` |
 | `crates/app-chinook/src/preview/issue_preview_url.rs` | new | Mints a short-lived audio preview URL through `AssetStore::preview_url`. In Phase 1a the store is the local disk |
 | `crates/app-chinook/resources/js/pages/Chinook/**/*.tsx`, `crates/app-chinook/resources/js/widgets/CatalogueOverview.tsx` | new | The Application Portal pages for albums, tracks, artists, playlists, customers, and invoices, and the dashboard widget. One folder per aggregate, `Index`, `Show`, and `Edit` in each. All sit inside the crate, and the tenant resolver finds them |
-| `crates/app-chinook/src/chinook_permissions.rs`, `crates/app-chinook/database/migrations/0_chinook_0006_seed_permissions.rs` | new | The Application's permission list, prefixed `chinook.`. Its migration inserts the catalog into `platform.permissions`, on its own prefixed rows only |
+| `crates/app-chinook/src/chinook_permissions.rs`, `crates/app-chinook/database/migrations/1_chinook_0006_seed_permissions.rs` | new | The Application's permission list, prefixed `chinook.`. Its migration inserts the catalog into `platform.permissions`, on its own prefixed rows only |
 | `crates/platform/src/tenancy/jobs/carries_tenant_context.rs` | new | The trait every tenant-scoped job implements. Supplies `tenant_uuid`, `application_slug`, `actor_uuid`, and both epochs at enqueue time |
 | `crates/platform/src/tenancy/jobs/restore_tenant_context.rs` | new | `#[laravel::queue::middleware]`. Opens a lease and checks the Entitlement before `next`. On revocation it writes the `platform.job_outcomes` row and calls `attempt.delete()` |
 | `crates/platform/src/tenancy/jobs/job_outcome.rs` | new | The terminal outcome enum. `EntitlementRevoked` carries the Tenant and the reason |
@@ -1143,7 +1189,7 @@ Phase 1a closes at the end of this stage, except for the RustFS and Reverb rows,
 | `apps/platform/src/console/{diagnose_access.rs,health.rs}` | new | `access:diagnose` prints `explain_access` as a table on the platform connection and records its own access as an audit entry. `health` runs the readiness checks |
 | `apps/tenant/src/console/health.rs` | new | The readiness check for the tenant binary |
 | `crates/platform/src/health/readiness.rs` | new | Checks five things. PostgreSQL is version 19 or later. The runtime connection's role is not the migrator. `rls:verify` passes for every schema. The media disk is writable. Reverb is reachable, from Phase 1b. It runs at boot, before the listener binds |
-| `apps/tenant/tests/aa_pool_hygiene.rs` | new | Runs first. Checks out every pooled connection of every role and asserts `current_user`, an empty `app.tenant_id`, and zero rows for a canary row of another Tenant |
+| `apps/tenant/src/testing.rs` and `apps/platform/src/testing.rs` | edit | `assert_pool_hygiene`, one call for the end of every test. It checks out each role connection of the test's own pools. It asserts `current_user`, an empty `app.tenant_id`, and no open transaction. On the tenant side a lease for another Tenant reads zero rows of a canary row |
 | `scripts/e2e.sh` | new | Boots both binaries against one database and runs CUJ 1, 2, 4, and 10 across them |
 | `apps/platform/tests/observability/diagnose_access.rs` | new | For a Member with a closed Entitlement, the output names the Entitlement layer and no other |
 | `apps/tenant/tests/observability/refusal_is_recorded.rs` | new | A policy denial, an epoch rejection, and a gate denial each write one `RefusalRecord` with the right layer |
@@ -1157,11 +1203,11 @@ Phase 2. Nothing in this stage touches a file outside `crates/app-bfi/` or the r
 | File | Kind | What and why |
 | --- | --- | --- |
 | `crates/app-bfi/src/{lib.rs,bfi.rs,bfi_application.rs,bfi_service_provider.rs}` | new | The marker type, the `ApplicationContract` implementation with slug `bfi` and schema `bfi`, and the `ServiceProvider` |
-| `crates/app-bfi/database/migrations/0_bfi_0001_create_films.rs` | new | `bfi.films`, `distributors`, `film_titles`, `film_release_dates` with a precision column (`day`, `month`, `year`), `film_runtimes`, `film_certifications`. Dual-Key on every table. Ends with the schema guard |
-| `crates/app-bfi/database/migrations/0_bfi_0002_create_releases.rs` | new | `bfi.releases`, `weekend_charts`, `annual_admissions` |
-| `crates/app-bfi/database/migrations/0_bfi_0003_create_credits.rs` | new | `bfi.people`, `film_credits` with a role column. Sourced from Wikidata |
-| `crates/app-bfi/database/migrations/0_bfi_0004_insert_catalog_row.rs` | new | The Application's row in `platform.applications` |
-| `crates/app-bfi/database/migrations/0_bfi_0005_seed_permissions.rs` | new | The `bfi.` permission catalog |
+| `crates/app-bfi/database/migrations/1_bfi_0001_create_films.rs` | new | `bfi.films`, `distributors`, `film_titles`, `film_release_dates` with a precision column (`day`, `month`, `year`), `film_runtimes`, `film_certifications`. Dual-Key on every table. Ends with the schema guard |
+| `crates/app-bfi/database/migrations/1_bfi_0002_create_releases.rs` | new | `bfi.releases`, `weekend_charts`, `annual_admissions` |
+| `crates/app-bfi/database/migrations/1_bfi_0003_create_credits.rs` | new | `bfi.people`, `film_credits` with a role column. Sourced from Wikidata |
+| `crates/app-bfi/database/migrations/1_bfi_0004_insert_catalog_row.rs` | new | The Application's row in `platform.applications` |
+| `crates/app-bfi/database/migrations/1_bfi_0005_seed_permissions.rs` | new | The `bfi.` permission catalog |
 | `crates/app-bfi/database/seeders/{bfi_box_office_seeder.rs,bfi_yearbook_seeder.rs,bfi_credits_seeder.rs,ods_parser.rs}` | new | Parse the weekly Weekend Box Office `.ods` files and the Statistical Yearbook tables. Skip the title row and any non-data row, including the "Hello to Jason Isaacs" row. Load credits from a Wikidata extract downloaded ahead of time, with the source attributed. The parser is apart from the seeders, so it is unit-testable |
 | `crates/app-bfi/src/domain/{film,release,person,credit,distributor}.rs` | new | The entities. A partial release date is a value with a precision, not a missing date |
 | `crates/app-bfi/src/models/*.rs`, `crates/app-bfi/src/**/handlers`, `crates/app-bfi/resources/js/pages/BFI/**/*.tsx` | new | The Application Portal surface for BFI, and the weekend-chart and admissions-trend widgets |
@@ -1177,7 +1223,7 @@ Phase 2. Nothing in this stage touches a file outside `crates/app-bfi/` or the r
 | --- | --- | --- |
 | Static analysis | `cargo clippy --workspace --all-targets -- -D warnings` | Zero warnings. No `disallowed-methods` hit in any Application crate |
 | Format | `cargo fmt --check` | No difference |
-| Tests | `cargo test --workspace` | Every test passes, run as the runtime roles |
+| Tests | `cargo test --workspace` | Every test passes, run as the runtime roles. A first run on a new machine uses `--test-threads=1`, so the slot databases are built one at a time |
 | Architecture tests | The `tests/architecture` files of `apps/tenant` | Crate isolation, foreign-key direction, no nullable column, and forced RLS coverage all pass |
 | Typestate | The two `compile_fail` doctests in `entitled_lease.rs` | Each fails to compile for the stated reason |
 | Schema guard | `laravel rls:verify` from `apps/tenant` | Exit zero |
@@ -1195,7 +1241,7 @@ Phase 2. Nothing in this stage touches a file outside `crates/app-bfi/` or the r
 * `CONTEXT.md` at the repository root. The domain glossary. Unchanged by the re-platform.
 * `build/egm_artefacts/concepts_brief.md`. The brainstorm brief the first design was drafted from.
 * `build/egm_artefacts/adhd_exploration.md` and `build/egm_artefacts/adhd_exploration_rust.md`. The divergent explorations of 2026-12-01 and 2026-12-02.
-* [Wayfinder map S-334](https://linear.app/s-a-c/issue/S-334) and its child tickets on Linear, project `P-S-9`. The open spikes are "PG 19 RLS, Lease, and Test Harness" and "Laravel Rust Portals and Epoch".
+* [Wayfinder map S-334](https://linear.app/s-a-c/issue/S-334) and its child tickets on Linear, project `P-S-9`. Both spikes, "PG 19 RLS, Lease, and Test Harness" and "Laravel Rust Portals and Epoch", ran on 2026-12-02 and 2026-12-03.
 * `~/Herd/myrustapp`. The Laravel Rust sample this revision was checked against, and its `.agents/skills/` for the version-matched framework documentation.
 * Chinook source data: [lerocha/chinook-database](https://github.com/lerocha/chinook-database), v1.4.5, MIT.
 * BFI source data: [BFI Industry Data and Insights](https://www.bfi.org.uk/industry-data-insights). Not openly licensed. Used for a non-commercial local demo only, attributed, and never redistributed.
