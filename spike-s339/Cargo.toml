@@ -1,0 +1,14 @@
+[workspace]
+resolver = "3"
+members = ["apps/tenant", "crates/platform", "crates/app-demo"]
+
+[workspace.dependencies]
+laravel-rust = { version = "=0.1.4", features = ["database-postgres"] }
+tokio = { version = "1", features = ["time", "macros"] }
+
+# Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

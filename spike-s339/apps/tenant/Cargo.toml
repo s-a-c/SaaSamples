@@ -1,0 +1,15 @@
+[package]
+name = "s339-tenant"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Keep `app` as the library name: the integration tests import the spike's helpers from `app::*`.
+[lib]
+name = "app"
+
+[dependencies]
+laravel-rust.workspace = true
+tokio.workspace = true
+s339-platform = { path = "../../crates/platform" }
+s339-app-demo = { path = "../../crates/app-demo" }
