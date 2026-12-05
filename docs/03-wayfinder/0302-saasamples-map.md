@@ -3,7 +3,7 @@ type: index
 title: Wayfinder Map: SaaSamples Architecture & Delivery
 description: Local mirror of the master Wayfinder map (Linear S-334) for the SaaSamples multi-tenant platform. Destination, standing notes, decisions so far, frontier tickets, and scope.
 tags: [architecture, wayfinder, saasamples]
-timestamp: 2026-12-04
+timestamp: 2026-12-05
 provenance: agent
 status: stable
 related: [docs/0502, docs/030302, docs/030304, docs/030307, docs/030308, docs/030311, docs/030313]
@@ -24,6 +24,7 @@ related: [docs/0502, docs/030302, docs/030304, docs/030307, docs/030308, docs/03
   - [3.3. 🧩 From the Laravel Rust re-platform (2026-12-02)](#33--from-the-laravel-rust-re-platform-2026-12-02)
   - [3.4. 🧩 From the S-340 spike (2026-12-02)](#34--from-the-s-340-spike-2026-12-02)
   - [3.5. 🧩 From the S-339 spike (2026-12-03)](#35--from-the-s-339-spike-2026-12-03)
+  - [3.6. 🧩 From the rulings after the draft (2026-12-05)](#36--from-the-rulings-after-the-draft-2026-12-05)
 - [4. 🗺 Frontier (open, unblocked, unclaimed)](#4--frontier-open-unblocked-unclaimed)
 - [5. 🌫 Not yet specified](#5--not-yet-specified)
 - [6. 🚫 Out of scope](#6--out-of-scope)
@@ -136,6 +137,13 @@ The author answered ten grilling questions. The design's "Re-Platform Decisions"
 
 The author ruled on four of the spike's five choices on 2026-12-03 and on the fifth on 2026-12-04. The scalar subquery is the remedy for claim 3, and the design holds the five rulings as Q7 to Q12 under "Resolved Questions". The hygiene check runs at the end of every test. No choice stays open.
 
+### 3.6. 🧩 From the rulings after the draft (2026-12-05)
+
+The author ruled on two questions raised after the spikes closed. The design holds each ruling under "Rulings after the draft".
+
+- **Storage model (R12):** one schema per Application that every Tenant shares, with RLS. The author raised a schema per Tenant and a schema per Tenant per Application for stronger isolation, and rejected both. See Alternative Z of the design.
+- **Impersonation grants (R13):** `role_impersonator` holds `SELECT` on Application tables only, and `tenant_table!` grants it. It holds no grant on a `platform.*` table. No `0_platform_*` migration grants on an Application table, because every Application table is created later by an Application migration with a `1_` prefix.
+
 ## 4. 🗺 Frontier (open, unblocked, unclaimed)
 
 None on 2026-12-04. The last spike on it closed that day and sits under 3.5.
@@ -150,7 +158,7 @@ In-scope questions that are not yet sharp enough to ticket.
 - The RustFS presign flow's cross-origin request from a browser. The presign round trip works against Herd's own RustFS through Caddy, measured 2026-12-03. A browser's request from another origin was not made, and it needs a CORS rule on the bucket.
 - The two Herd site names. `platform.saasamples.test` and `saasamples.test` are proposed in the design.
 - Formal decision records under `docs/06-adr/` for the hard-to-reverse decisions, once the design is reviewed.
-- Owning tickets for the thirteen drafting decisions in 3.2 and the ten re-platform decisions in 3.3.
+- Owning tickets for the thirteen drafting decisions in 3.2, the ten re-platform decisions in 3.3, and the two rulings in 3.6.
 
 ## 6. 🚫 Out of scope
 

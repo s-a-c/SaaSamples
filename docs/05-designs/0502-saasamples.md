@@ -27,7 +27,7 @@ related: [docs/0302, docs/030302, docs/030304, docs/030307, docs/030308, docs/03
   - [8.1. 🔁 The ten decisions](#81--the-ten-decisions)
   - [8.2. 🔁 Facts verified in `laravel-rust 0.1.4` and `myrustapp`](#82--facts-verified-in-laravel-rust-014-and-myrustapp)
   - [8.3. 🔁 What the framework does not provide](#83--what-the-framework-does-not-provide)
-  - [8.4. 🔁 A ruling after the draft](#84--a-ruling-after-the-draft)
+  - [8.4. 🔁 Rulings after the draft](#84--rulings-after-the-draft)
 - [9. 🧪 Critical User Journeys (CUJs)](#9--critical-user-journeys-cujs)
   - [9.1. 🧪 CUJ 1: A Platform Operator disables an Application for a Tenant](#91--cuj-1-a-platform-operator-disables-an-application-for-a-tenant)
   - [9.2. 🧪 CUJ 2: A Member opens an Application they are not entitled to](#92--cuj-2-a-member-opens-an-application-they-are-not-entitled-to)
@@ -90,6 +90,7 @@ related: [docs/0302, docs/030302, docs/030304, docs/030307, docs/030308, docs/03
   - [11.23. 🔀 Alternative W: `SET LOCAL ROLE` on one test connection](#1123--alternative-w-set-local-role-on-one-test-connection)
   - [11.24. 🔀 Alternative X: An event trigger for the schema guard](#1124--alternative-x-an-event-trigger-for-the-schema-guard)
   - [11.25. 🔀 Alternative Y: Push only, with no poll](#1125--alternative-y-push-only-with-no-poll)
+  - [11.26. 🔀 Alternative Z: A schema per Tenant, and a schema per Tenant per Application](#1126--alternative-z-a-schema-per-tenant-and-a-schema-per-tenant-per-application)
 - [12. 📐 Non-Functional Requirements](#12--non-functional-requirements)
 - [13. 🧱 Detailed Implementation Plan](#13--detailed-implementation-plan)
   - [13.1. 🧱 Stage 1: Skeleton and toolchain](#131--stage-1-skeleton-and-toolchain)
@@ -281,9 +282,11 @@ Each row names where this design closes the gap, and which stage or spike verifi
 
 --------------------------------------------------------------------------------
 
-### 8.4. 🔁 A ruling after the draft
+### 8.4. 🔁 Rulings after the draft
 
 * **R11 — Epoch triggers (ruled 2026-12-02).** The author asked why a poll stands next to Reverb, and ruled "event-driven plus a periodic poll leveller". A push is edge-triggered. It tells a tab that a change happened, at that moment, if the socket is up. A poll is level-triggered. It tells the tab what is true now. Both stay. In Phase 1a the periodic poll is the only signal, because Reverb is Phase 1b. In Phase 1b three client events also call the poll at once. The socket reconnects, the tab becomes visible, or Echo reports a disconnect. The periodic timer stays under them as the floor, for a socket that dies without Echo noticing. Its cadence does not change. Push alone was rejected. See Alternative Y.
+* **R12 — Storage model (ruled 2026-12-05).** The author raised a schema per Tenant and a schema per Tenant per Application for stronger isolation. The author ruled for the one schema per Application that every Tenant shares, with RLS. See Alternative Z.
+* **R13 — Grants of `role_impersonator` (ruled 2026-12-05).** The role holds `SELECT` on Application tables only, and `tenant_table!` grants it on each tenant-owned table. It holds no grant on a `platform.*` table. See "Database roles and connections".
 
 ## 9. 🧪 Critical User Journeys (CUJs)
 
@@ -548,6 +551,8 @@ PostgreSQL always lets an owner run its own function, so `role_migrator` can cal
 
 `role_auth_bootstrap` reads before any lease exists. Its four tables are `FORCE ROW LEVEL SECURITY`, so column grants alone read zero rows. Each of the four carries a `FOR SELECT TO role_auth_bootstrap USING (true)` policy. A tenant-scoped policy would raise there, because no Tenant is set. The spike measured this on 2026-12-03.
 
+`role_impersonator` holds no grant on a `platform.*` table (ruled on 2026-12-05, R13). It reads Application rows through their policy alone. The policy calls `platform.application_rows_visible`, a `SECURITY DEFINER` function, and that function reads `platform.impersonation_grants` through its owner. The handoff token names the grant, the Tenant, and the Applications, so a support session reads no table for its own scope. A `SELECT` grant on that table would read zero rows, because the table is `FORCE ROW LEVEL SECURITY` and no policy names the role.
+
 **Two binaries share one database.** Each binary owns its framework tables and names them with a prefix, so they do not collide in `public`: `platform_sessions`, `platform_jobs`, `platform_failed_jobs`, and `tenant_sessions`, `tenant_jobs`, `tenant_failed_jobs`. The session, queue, and failed-job table names are configuration. Workflow tables exist in the tenant binary only.
 
 **One migrator.** The tenant binary links every crate, so it is the only binary that sees every migration. `laravel migrate` runs there as `role_migrator`. The migrator connection sets `search_path` to `public, platform, chinook, bfi`, because the framework's `drop_all()` reaches only the schemas on that path. An Application's schema is added to the list in the same registry line that registers it. Migrations run in file-stem order across every registered set. An Application's migrations therefore carry a prefix that sorts after `0_platform`. A slot database is new, and no script runs against it, so a platform migration creates the schemas before any other migration. The spike measured both on 2026-12-03.
@@ -574,8 +579,8 @@ Entitlement validity is a range, not a flag. `platform.entitlements` holds `vali
 
 The isolation tests read the catalog after migrations run. That is too late to stop a table without a policy from being committed. The guard runs inside the migration instead.
 
-* **`platform.assert_application_isolated(schema text, reference_tables text[])`** is `SECURITY DEFINER`. For each table in the schema it checks five things. `relrowsecurity` and `relforcerowsecurity` are both true. At least one policy exists. Every tenant-owned table has `tenant_id BIGINT NOT NULL`. No column is nullable. `role_tenant` holds the expected grants. On failure it raises one error that lists every unmet condition by table, for example `chinook.invoices: nullable columns [notes]; missing FORCE ROW LEVEL SECURITY`.
-* **`tenant_table!`** is the macro that writes a compliant table. It emits the keys, `tenant_id`, the composite foreign keys, `ENABLE` and `FORCE ROW LEVEL SECURITY`, the policy, and the grants. Raw SQL is the exception and the guard is what catches it.
+* **`platform.assert_application_isolated(schema text, reference_tables text[])`** is `SECURITY DEFINER`. For each table in the schema it checks five things. `relrowsecurity` and `relforcerowsecurity` are both true. At least one policy exists. Every tenant-owned table has `tenant_id BIGINT NOT NULL`. No column is nullable. `role_tenant` and `role_impersonator` hold the expected grants. On failure it raises one error that lists every unmet condition by table, for example `chinook.invoices: nullable columns [notes]; missing FORCE ROW LEVEL SECURITY`.
+* **`tenant_table!`** is the macro that writes a compliant table. It emits the keys, `tenant_id`, the composite foreign keys, `ENABLE` and `FORCE ROW LEVEL SECURITY`, the policy, and the grants. It grants DML to `role_tenant` and `SELECT` alone to `role_impersonator`. Raw SQL is the exception and the guard is what catches it.
 * **Every migration that creates or changes a table in an Application schema ends with a call to the guard.** Its `migrate` function takes `&mut AnyTransaction`. The framework then runs the migration and its `migrations` row in one transaction, so the failed check rolls both back. The spike measured this on 2026-12-03. A migration that takes `&AnyConnection` runs without a transaction, and its table stays after the guard raises.
 * **Inside the guard the lists grow with `array_append`.** `problems := problems || 'text'` does not append to a `text[]`. PostgreSQL reads it as text concatenation and fails with `malformed array literal`. The spike's first guard had this fault, and it showed on the first broken table.
 * **`rls:verify`** runs the same function for every Application schema. It runs at boot before the listener binds, and on demand.
@@ -810,7 +815,7 @@ Tests that cross the two binaries are split at the database. The platform side a
 
 ## 11. 🔀 Alternatives Considered
 
-Each alternative below was evaluated and not chosen. Where the author made the call, the reason is marked as such. Alternatives I, N, Q, T, U, V, and W were decided on 2026-12-02, when the platform moved to Laravel Rust.
+Each alternative below was evaluated and not chosen. Where the author made the call, the reason is marked as such. Alternatives I, N, Q, T, U, V, and W were decided on 2026-12-02, when the platform moved to Laravel Rust. Alternative Z was decided on 2026-12-05.
 
 ### 11.1. 🔀 Alternative A: A single `UUIDv7` primary key, no `BIGINT`
 
@@ -1005,6 +1010,14 @@ Reverb alone tells a tab that an epoch changed. The status endpoint and its time
 * **Cons**: A WebSocket keeps no history. An event published while the socket is down is lost, and reconnect does not replay it. The push chain has three links outside the tab, and any one can be down while the page works. An idle tab would then show a stale page until the user acts.
 * **Reason for Rejection**: Rejected by author on 2026-12-02. The ruling is R11: event triggers plus a periodic poll as the floor.
 
+### 11.26. 🔀 Alternative Z: A schema per Tenant, and a schema per Tenant per Application
+
+One schema for each Tenant, or one for each Tenant and Application together, in place of the one schema per Application that every Tenant shares.
+
+* **Pros**: Isolation then comes from the catalog and not only from the policy. A wrong policy leaks inside one Tenant and not across Tenants. Application tables carry no `tenant_id`, so a foreign key can be single-column and `#[model]` relations work. `DROP SCHEMA` and `pg_dump -n` handle the data of one Tenant in one step.
+* **Cons**: Enabling an Application for a Tenant becomes DDL, and the Non-Goals exclude runtime DDL. Each Application migration then runs once per Tenant. The framework's migrator keeps one `migrations` ledger, with a name and a batch number for each migration and no schema. A privilege has no clock, so RLS stays inside every schema for the validity range of an Entitlement and for impersonation. `#[model]` takes `table` as a string literal, so a model loses its schema-qualified name and each lease sets `search_path`. `drop_all()` reaches only the schemas on `search_path`, so `migrate:fresh` cannot remove a Tenant schema. PostgreSQL keeps schemas flat. "Per Tenant and per Application" therefore means one schema per pair, such as `t42_chinook`, or a database per Tenant. No function reads the Entitlement Ledger across databases. The catalog grows with every Tenant. One table of two columns with an identity key costs 3 `pg_class` rows and 18 `pg_attribute` rows, measured on 2026-12-05.
+* **Reason for Rejection**: Rejected by author on 2026-12-05, in R12. The author named stronger isolation as the job. `FORCE ROW LEVEL SECURITY` already makes a missing policy deny every row, and the isolation matrix generated from the registry covers a wrong policy. A lease bound to the wrong Tenant reads the rows of that Tenant in both models. Three conditions reopen this alternative. Per-Tenant restore becomes a requirement, per-Tenant custom tables become a goal, or isolation must survive a wrong policy by construction. PostgreSQL 19.0 accepts `GRANT tenant_role TO login_role WITH INHERIT FALSE, SET TRUE` (measured on 2026-12-05), so one pooled login role can then act as a per-Tenant role. A spike must still measure a lease that sets `search_path` under the task-local transaction, and the cost of one Tenant schema per test.
+
 ## 12. 📐 Non-Functional Requirements
 
 | Concern | Requirement | Verified by |
@@ -1071,7 +1084,7 @@ The security foundation. Everything after this depends on a lease being the only
 | `crates/platform/src/tenancy/lease/runner.rs` | new | The single entry point. `LeaseRunner::read`, `::write`, and `::tenant_scope` take a connection, open the transaction on it, run the first statements, call the closure, and commit. Production passes the named connection `pgsql_tenant`. Any error maps to `Result::Err` |
 | `crates/platform/src/tenancy/lease/hygiene.rs` | new | Measures each lease and logs a warning above 50 ms, with the role and the portal |
 | `crates/platform/src/tenancy/platform_scope.rs` | new | For the Platform Portal. Opens no tenant transaction and sets no tenant setting, because the platform connection's grants are the scope. Gives Platform code a symmetric entry point |
-| `crates/platform/src/tenancy/macros.rs` | new | `tenant_table!` and `platform_table!`. Emit the two keys, `uuid_extract_version` check, `tenant_id`, composite foreign keys, `ENABLE` and `FORCE ROW LEVEL SECURITY`, the policy, and the grants, as raw SQL. The only place that spells a key or a policy. Every policy call is a scalar subquery, `(SELECT platform.application_rows_visible('<application>'))`, so the planner runs it once per statement |
+| `crates/platform/src/tenancy/macros.rs` | new | `tenant_table!` and `platform_table!`. Emit the two keys, `uuid_extract_version` check, `tenant_id`, composite foreign keys, `ENABLE` and `FORCE ROW LEVEL SECURITY`, the policy, and the grants, as raw SQL. The only place that spells a key or a policy, and the only place that grants on a tenant-owned table. Every policy call is a scalar subquery, `(SELECT platform.application_rows_visible('<application>'))`, so the planner runs it once per statement |
 | `crates/platform/database/migrations/0_platform_0001_create_enter_scope_functions.rs` | new | `SECURITY DEFINER` functions `platform.enter_tenant_scope(tenant bigint, application text, actor uuid)` and `platform.current_tenant()`. The first writes each setting with `set_config(..., true)`. The second is `STABLE`, reads `current_setting('app.tenant_id', true)`, and raises an exception naming the setting when it is `NULL` or empty. `search_path` is pinned. `EXECUTE` is granted to `role_tenant` only. PostgreSQL still lets `role_migrator` run the function, because an owner may always run its own function |
 | `apps/tenant/src/testing.rs` | new | `test_app()` and `role_connection(role)`. `test_app()` calls the framework's `refresh_database()` for the migrator connection. `role_connection` runs in the test body. It asks the default connection for the slot's name and calls `DatabaseManager::connect` with that name in the URL. It returns an ordinary connection. `test_app()` cannot do this, because the framework calls it before the test body |
 | `apps/tenant/tests/tenancy/missing_context_fails_loud.rs` | new | CUJ 6. Connects as `role_tenant`, opens no lease, queries a tenant table, and asserts an error naming `app.tenant_id`. It does so on a connection that never ran a lease and on one that did |
@@ -1130,7 +1143,6 @@ The Platform-side pieces that every Application depends on. No Application table
 | `crates/platform/database/migrations/0_platform_0009_create_impersonation.rs` | new | `platform.impersonation_grants` with `operator_id`, `tenant_id`, an array of `application_id`, `reason_code`, and `expires_at NOT NULL`. A revoked grant is a row in `platform.impersonation_revocations`, not a nullable column. Function `platform.impersonation_allows(grant_id bigint, tenant bigint, application text)` checks expiry against `now()`. The parameter is not named `grant`, which is a reserved word in PostgreSQL |
 | `crates/platform/database/migrations/0_platform_0010_create_application_rows_visible.rs` | new | `STABLE SECURITY DEFINER` function `platform.application_rows_visible(application text)`. It ORs the Tenant clause with the impersonation clause. `search_path` is pinned. `EXECUTE` is granted to `role_tenant` and `role_impersonator`. It is the only function an Application policy calls, and a policy calls it as a scalar subquery, so it runs once per statement |
 | `crates/platform/database/migrations/0_platform_0011_create_assert_application_isolated.rs` | new | The schema guard, `platform.assert_application_isolated(schema text, reference_tables text[])`. One aggregated error lists every unmet condition by table |
-| `crates/platform/database/migrations/0_platform_0012_grant_impersonator.rs` | new | `SELECT` on Application tables and on `impersonation_grants` for `role_impersonator`, and no write grant of any kind. It runs after Stage 6 creates the Application tables, which the migration ordering covers |
 | `crates/platform/database/migrations/0_platform_0013_admit_definer_owner.rs` | new | `FOR SELECT TO role_migrator USING (true)` policies on `platform.entitlements`, `platform.impersonation_grants`, and `platform.impersonation_revocations`. The `SECURITY DEFINER` functions read through `role_migrator`, and `FORCE ROW LEVEL SECURITY` binds it. Without these the Entitlement is never open and no grant is ever allowed. All three tables need the policy, or a revoked grant passes. The spike of 2026-12-03 measured both directions |
 | `crates/platform/src/tenancy/impersonation/handoff_token.rs` | new | Signs and verifies the cross-binary token with `IMPERSONATION_KEY`. It names the grant, the Operator, the Tenant, the Applications, and an expiry no later than the grant's own |
 | `apps/platform/src/http/handlers/support/start_support_session.rs` | new | Mints a grant valid for at most thirty minutes and returns the tenant-site URL that carries the handoff token. Requires a `PlatformScope` |
@@ -1168,7 +1180,7 @@ Chinook's tables, the policy on each, and the tests that prove isolation. The is
 
 | File | Kind | What and why |
 | --- | --- | --- |
-| `crates/platform/database/migrations/0_platform_0013_create_rbac.rs` | new | `platform.roles`, `permissions`, `platform_role_assignments`, `tenant_role_assignments`, `tenant_application_role_assignments`. Every column `NOT NULL`. `tenant_application_role_assignments.application_id` is `NOT NULL`, which is the difference from a nullable scope column. `platform.job_outcomes` is created here too, writable by `role_tenant` |
+| `crates/platform/database/migrations/0_platform_0014_create_rbac.rs` | new | `platform.roles`, `permissions`, `platform_role_assignments`, `tenant_role_assignments`, `tenant_application_role_assignments`. Every column `NOT NULL`. `tenant_application_role_assignments.application_id` is `NOT NULL`, which is the difference from a nullable scope column. `platform.job_outcomes` is created here too, writable by `role_tenant` |
 | `crates/platform/src/domain/access/{role,permission,access_scope}.rs` | new | `AccessScope` is a closed enum: `platform`, `tenant`, `tenant_application`. `Permission` carries an Application prefix, so `chinook.album.edit` and `bfi.film.edit` are distinct |
 | `crates/platform/src/domain/access/grant_validator.rs` | new | The "thymic" check. Given the grantor's assignments and a proposed assignment, returns `Result`. It rejects any assignment whose scope exceeds the grantor's, and any that attaches a `platform` permission to a tenant-scoped role. Makes CUJ 10 true |
 | `crates/platform/src/application/access/assign_role.rs` | new | Requires a `TenantScopeLease` or a `PlatformScope` according to the scope being granted. Calls `grant_validator` before writing |
@@ -1266,7 +1278,7 @@ Phase 1a closes at the end of this stage, except for the RustFS and Reverb rows,
 | File | Kind | What and why |
 | --- | --- | --- |
 | `apps/platform/src/config/cache.rs`, `apps/tenant/src/config/cache.rs` | new | `DatabaseStore` on `pgsql_cache`, values in `public.cache` and locks in `public.cache_locks`. No `redis` feature is enabled anywhere |
-| `crates/platform/database/migrations/0_platform_0014_split_cache_tables.rs` | new | Runs `ALTER TABLE public.cache SET UNLOGGED` with `fillfactor = 70` and tuned autovacuum. Leaves `cache_locks` and every framework table logged |
+| `crates/platform/database/migrations/0_platform_0015_split_cache_tables.rs` | new | Runs `ALTER TABLE public.cache SET UNLOGGED` with `fillfactor = 70` and tuned autovacuum. Leaves `cache_locks` and every framework table logged |
 | `crates/platform/src/cache/scoped_cache_key.rs` | new | Built only from a `TenantId`, both epochs, and a purpose string. A raw string cache key cannot be built in an Application crate, because the cache handle is not reachable there |
 | `crates/platform/src/console/sweep_stale_epochs.rs` | new | A scheduled command that removes entries whose key carries an epoch older than the live one |
 | `crates/platform/src/infrastructure/assets/local_asset_store.rs` | new | Phase 1a implementation. Writes under `storage/app/media/tenants/{tenant_uuid}/{application_slug}/`, the same key shape RustFS uses |

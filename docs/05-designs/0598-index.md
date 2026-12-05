@@ -3,7 +3,7 @@ type: index
 title: Designs — Index
 description: Topic index and glossary for the SaaSamples design document. Alphabetical entry points into the platform design by heading.
 tags: [saasamples, architecture, navigation]
-timestamp: 2026-12-02
+timestamp: 2026-12-05
 provenance: agent
 status: stable
 ---
@@ -41,13 +41,13 @@ Semantic index for this folder's substantive direct child, the platform design. 
 - **Dual-Key identity**: [Design, Identity: Dual-Key](0502-saasamples.md#103--identity-dual-key)
 - **Entitlement in the Domain layer**: [Design, Entitlement in the Domain layer](0502-saasamples.md#1012--entitlement-in-the-domain-layer)
 - **Epoch binding**: [Design, Epoch binding](0502-saasamples.md#1010--epoch-binding)
-- **Epoch triggers, ruling R11**: [Design, A ruling after the draft](0502-saasamples.md#84--a-ruling-after-the-draft), and Alternative Y
+- **Epoch triggers, ruling R11**: [Design, Rulings after the draft](0502-saasamples.md#84--rulings-after-the-draft), and Alternative Y
 - **Epochs, monotonic**: [Design, Monotonic epochs](0502-saasamples.md#109--monotonic-epochs)
 - **Framework facts and gaps**: [Design, Re-Platform Decisions](0502-saasamples.md#8--re-platform-decisions)
 - **Goals, G1 to G11**: [Design, Goals](0502-saasamples.md#3--goals)
 - **G7, adding an Application without Platform changes**: [Design, CUJ 11](0502-saasamples.md#911--cuj-11-adding-the-third-application)
 - **Implementation plan, fourteen stages**: [Design, Detailed Implementation Plan](0502-saasamples.md#13--detailed-implementation-plan)
-- **Impersonation grants**: [Design, Row-Level Security](0502-saasamples.md#107--row-level-security), and Alternative F
+- **Impersonation grants**: [Design, Row-Level Security](0502-saasamples.md#107--row-level-security), [ruling R13](0502-saasamples.md#84--rulings-after-the-draft), and Alternative F
 - **Kernel crate**: [Design, The kernel crate](0502-saasamples.md#1013--the-kernel-crate)
 - **Leases**: [Design, Leases: the unit of work](0502-saasamples.md#105--leases-the-unit-of-work)
 - **Mid-session revocation**: [Design, Epoch binding](0502-saasamples.md#1010--epoch-binding), and Alternatives K and L
@@ -66,6 +66,7 @@ Semantic index for this folder's substantive direct child, the platform design. 
 - **RLS, row-level security**: [Design, Row-Level Security](0502-saasamples.md#107--row-level-security)
 - **RustFS**: [Design, Local services](0502-saasamples.md#1019--local-services)
 - **Schema guard at migration time**: [Design, Schema guard at migration time](0502-saasamples.md#108--schema-guard-at-migration-time)
+- **Schema per Tenant, rejected**: [ruling R12](0502-saasamples.md#84--rulings-after-the-draft), and Alternative Z
 - **Schema per context**: [Design, Crates and binaries](0502-saasamples.md#102--crates-and-binaries), and Alternative C
 - **Subscriptions and Entitlements**: [Design, Row-Level Security](0502-saasamples.md#107--row-level-security), and Stage 4 in the implementation plan
 - **Tenancy, path-based**: [Design, Tenancy](0502-saasamples.md#104--tenancy)
